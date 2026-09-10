@@ -183,7 +183,10 @@ Elles ne partent **pas** du Worker. Depuis votre poste, `DIRECT_URL` pointant su
 npm run db:deploy
 ```
 
-Sur une base neuve, deux migrations s'appliquent : `init_guinee` et `contact_urgence`.
+Sur une base neuve, trois migrations s'appliquent : `init_guinee`, `contact_urgence` et
+`securite_supabase`. Cette dernière ferme l'API REST que Supabase ouvre d'office sur chaque
+table — voir son en-tête. **Toute nouvelle table** devra y ajouter son
+`ALTER TABLE … ENABLE ROW LEVEL SECURITY`, que Prisma ne génère pas.
 
 Ne jouez jamais `db:seed` sur la base de production : il efface et recrée l'association de
 démonstration.
