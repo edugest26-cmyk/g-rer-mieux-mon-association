@@ -1,35 +1,41 @@
 import Link from 'next/link'
 
-import { Logo } from '@/components/logo'
+import { Logo } from '@core/ui/logo'
 
-const MODULES = [
+const RUBRIQUES = [
   {
-    title: 'Adhérents et cotisations',
-    body: "Fichier complet, catégories, barèmes, appels de cotisation, relances et suivi des règlements. Personnes physiques comme personnes morales.",
+    titre: 'Membres',
+    texte:
+      "Fiches complètes, catégories, village d'origine, consentements. Le numéro de téléphone suffit : pas besoin d'adresse e-mail pour être inscrit.",
   },
   {
-    title: 'Comptabilité',
-    body: 'Plan comptable associatif, écritures en partie double, budget prévisionnel comparé au réalisé, dons et reçus fiscaux Cerfa.',
+    titre: 'Cotisations',
+    texte:
+      "Barèmes mensuels ou annuels, droit d'adhésion, appels, relances et suivi des arriérés — membre par membre.",
   },
   {
-    title: 'Événements et billetterie',
-    body: 'Agenda, inscriptions avec jauge et liste d’attente, tarifs adhérent, pointage des présences, réservation des salles et du matériel.',
+    titre: 'Caisse',
+    texte:
+      'Espèces, Orange Money, MTN Mobile Money : chaque caisse a son solde, et la référence de transaction est conservée pour trancher une contestation.',
   },
   {
-    title: 'Gouvernance',
-    body: 'Convocations, feuille de présence, pouvoirs, calcul du quorum, résolutions soumises au vote selon la règle de majorité, procès-verbaux.',
+    titre: 'Réunions',
+    texte:
+      "Feuille de séance : on pointe les présents, on encaisse au fur et à mesure, les amendes d'absence se génèrent à la clôture.",
   },
   {
-    title: 'Documents',
-    body: 'Statuts, règlement intérieur, PV et attestations classés par dossier, avec visibilité par rôle et alertes d’échéance.',
+    titre: 'Entraide',
+    texte:
+      "Barème voté par événement, déclaration d'un décès ou d'un mariage, versement au membre et contribution exceptionnelle des autres.",
   },
   {
-    title: 'Rôles et permissions',
-    body: 'Président, trésorier, secrétaire, responsable d’activité : chacun ne voit que ce qui le concerne, avec des permissions ajustables.',
+    titre: 'Tontine',
+    texte:
+      'Participants et ordre de passage, mises de chaque tour, bénéficiaire, retards et défauts de versement.',
   },
 ]
 
-export default function HomePage() {
+export default function PageAccueil() {
   return (
     <div className="min-h-screen">
       <header className="border-b border-line bg-surface">
@@ -38,85 +44,72 @@ export default function HomePage() {
             <Logo width={132} variant="mark" priority />
           </Link>
 
-          <nav className="flex items-center gap-2">
-            <Link
-              href="/connexion"
-              className="rounded-lg px-3.5 py-2 text-sm font-medium text-ink-soft hover:bg-surface-muted hover:text-ink"
-            >
-              Se connecter
-            </Link>
-            <Link
-              href="/inscription"
-              className="rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-brand-ink hover:bg-brand-dark"
-            >
-              Créer une association
-            </Link>
-          </nav>
+          <Link
+            href="/connexion"
+            className="inline-flex min-h-cible items-center rounded-lg bg-brand px-3.5 text-sm font-medium text-brand-ink hover:bg-brand-dark"
+          >
+            Se connecter
+          </Link>
         </div>
       </header>
 
       <main>
-        <section className="mx-auto max-w-5xl px-4 py-16 md:py-24">
+        <section className="mx-auto max-w-5xl px-4 py-14 md:py-20">
           <h1 className="max-w-2xl text-3xl font-semibold tracking-tight text-ink md:text-4xl">
             Gérer mieux mon association
           </h1>
           <p className="mt-4 max-w-2xl text-lg text-ink-soft">
-            Adhérents, cotisations, comptabilité, événements, assemblées générales et documents,
-            réunis au même endroit. Sans tableur éparpillé ni classeur perdu au fond d&apos;un
-            placard.
+            Membres, cotisations, caisse, réunions, entraide et tontine — conçu pour les
+            associations de Guinée, sur téléphone comme sur ordinateur.
           </p>
 
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Link
-              href="/inscription"
-              className="rounded-lg bg-brand px-5 py-2.5 text-sm font-medium text-brand-ink hover:bg-brand-dark"
-            >
-              Commencer gratuitement
-            </Link>
+          <p className="mt-6 max-w-2xl text-ink-soft">
+            Le cahier du trésorier tient dans la poche : on pointe les présences en assemblée, on
+            encaisse en espèces ou par mobile money, et le solde de caisse est juste au moment de
+            fermer la séance.
+          </p>
+
+          <div className="mt-8">
             <Link
               href="/connexion"
-              className="rounded-lg border border-line-strong bg-surface px-5 py-2.5 text-sm font-medium text-ink hover:bg-surface-muted"
+              className="inline-flex min-h-cible items-center rounded-lg bg-brand px-5 text-sm font-medium text-brand-ink hover:bg-brand-dark"
             >
-              J&apos;ai déjà un compte
+              Ouvrir mon association
             </Link>
           </div>
-
-          <p className="mt-4 text-sm text-ink-faint">
-            Un mois d&apos;essai, sans carte bancaire. Convient aux associations loi 1901, clubs,
-            ONG, syndicats et fondations.
-          </p>
         </section>
 
         <section className="border-t border-line bg-surface">
-          <div className="mx-auto max-w-5xl px-4 py-16">
+          <div className="mx-auto max-w-5xl px-4 py-14">
             <h2 className="text-xl font-semibold tracking-tight text-ink">
-              Tous les modules, dès le départ
+              Le nécessaire, et ce qui vous ressemble
             </h2>
             <p className="mt-2 max-w-2xl text-ink-soft">
-              Chaque association active ce dont elle a besoin. Les rubriques inutiles disparaissent
-              simplement de la navigation.
+              Membres, cotisations, caisse et réunions servent à toutes les associations.
+              L&apos;entraide et la tontine s&apos;activent selon ce que fait la vôtre — une
+              association de ressortissants n&apos;a pas les mêmes besoins qu&apos;un club sportif.
             </p>
 
             <div className="mt-8 grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-3">
-              {MODULES.map((module) => (
-                <div key={module.title} className="bg-surface px-5 py-5">
-                  <h3 className="font-medium text-ink">{module.title}</h3>
-                  <p className="mt-1.5 text-sm text-ink-soft">{module.body}</p>
+              {RUBRIQUES.map((rubrique) => (
+                <div key={rubrique.titre} className="bg-surface px-5 py-5">
+                  <h3 className="font-medium text-ink">{rubrique.titre}</h3>
+                  <p className="mt-1.5 text-sm text-ink-soft">{rubrique.texte}</p>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        <section className="mx-auto max-w-5xl px-4 py-16">
-          <div className="card px-6 py-8 md:px-10 md:py-10">
+        <section className="mx-auto max-w-5xl px-4 py-14">
+          <div className="card px-5 py-7 md:px-10 md:py-9">
             <h2 className="text-xl font-semibold tracking-tight text-ink">
-              Vos données restent les vôtres
+              Chaque association chez elle
             </h2>
             <p className="mt-2 max-w-2xl text-ink-soft">
-              Chaque association est strictement cloisonnée : aucune donnée ne circule d&apos;une
-              structure à l&apos;autre. Consentements RGPD, droit à l&apos;image et journal
-              d&apos;activité sont suivis pour chaque adhérent.
+              Les données d&apos;une association ne circulent jamais vers une autre. Chaque
+              opération est tracée — qui a encaissé, quand, et combien : de quoi protéger le
+              trésorier autant que de quoi le contrôler.
             </p>
           </div>
         </section>

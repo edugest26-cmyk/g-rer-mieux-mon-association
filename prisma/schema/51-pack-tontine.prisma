@@ -1,0 +1,146 @@
+// ─────────────────────────────────────────────────────────────
+// PACK TONTINE
+// ─────────────────────────────────────────────────────────────
+//
+// Épargne rotative : chacun verse une mise à chaque tour, et l'ensemble
+// des mises revient à un participant, selon un ordre convenu d'avance.
+// Quand tout le monde est passé, le cycle est bouclé.
+//
+// Ce n'est pas une cotisation : l'argent ne reste pas à l'association, il
+// transite. Le confondre avec la caisse fausserait le solde — d'où un
+// module séparé, avec ses propres mouvements.
+//
+// Deux règles que le modèle doit rendre vérifiables, parce que ce sont
+// elles qui font tenir une tontine :
+//   · un participant qui a déjà reçu doit continuer à verser jusqu'au bout ;
+//   · l'ordre de passage est arrêté au départ et ne se change pas en cours
+//     de route sans décision collective.
+
+model Tontine {
+  id            String @id @default(cuid())
+  associationId String
+
+  nom         String
+  description String?
+
+  /// Mise due par chaque participant à chaque tour.
+  mise BigInt
+
+  /// HEBDOMADAIRE, QUINZAINE, MENSUELLE, PAR_REUNION
+  ///
+  /// `PAR_REUNION` est fréquent : la tontine se tient à chaque assemblée,
+  /// sans date fixe au calendrier.
+  periodicite String @default("MENSUELLE")
+
+  /// TIRAGE_AU_SORT, ORDRE_ADHESION, ORDRE_CHOISI, ENCHERE
+  ///
+  /// `ENCHERE` : le tour revient à qui accepte la plus forte décote —
+  /// pratique existante, plus rare, mais qu'il vaut mieux prévoir que
+  /// devoir rajouter.
+  modeAttribution String @default("TIRAGE_AU_SORT")
+
+  debutLe DateTime
+  finLe   DateTime?
+
+  /// PREPARATION, EN_COURS, TERMINEE, INTERROMPUE
+  statut String @default("PREPARATION")
+
+  /// Pénalité due par tour de retard sur une mise.
+  penaliteRetard BigInt @default(0)
+
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association  Association         @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  participants ParticipantTontine[]
+  tours        TourTontine[]
+
+  @@index([associationId, statut])
+}
+
+model ParticipantTontine {
+  id        String @id @default(cuid())
+  tontineId String
+  membreId  String
+
+  /// Rang de passage. Unique dans la tontine : deux participants ne
+  /// peuvent pas recevoir au même tour.
+  rang Int
+
+  /// Un membre peut prendre plusieurs parts : il verse double et reçoit
+  /// deux fois. Courant chez ceux qui épargnent davantage.
+  parts Int @default(1)
+
+  entreLe  DateTime  @default(now())
+  sortiLe  DateTime?
+  motifSortie String?
+
+  participant Membre  @relation(fields: [membreId], references: [id], onDelete: Cascade)
+  tontine     Tontine @relation(fields: [tontineId], references: [id], onDelete: Cascade)
+  mises       MiseTontine[]
+  tours       TourTontine[]
+
+  @@unique([tontineId, membreId])
+  @@unique([tontineId, rang])
+  @@index([membreId])
+}
+
+/// Un tour : la collecte des mises, et le versement au bénéficiaire.
+model TourTontine {
+  id        String @id @default(cuid())
+  tontineId String
+
+  numero        Int
+  beneficiaireId String?
+
+  prevuLe   DateTime?
+  tenuLe    DateTime?
+
+  /// Somme attendue : mise × nombre de parts en jeu.
+  montantAttendu BigInt @default(0)
+  montantCollecte BigInt @default(0)
+  montantVerse    BigInt @default(0)
+
+  /// A_VENIR, EN_COURS, COLLECTE, VERSE, ANNULE
+  statut String @default("A_VENIR")
+
+  notes     String?
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  tontine      Tontine             @relation(fields: [tontineId], references: [id], onDelete: Cascade)
+  beneficiaire ParticipantTontine? @relation(fields: [beneficiaireId], references: [id], onDelete: SetNull)
+  mises        MiseTontine[]
+
+  @@unique([tontineId, numero])
+  @@index([tontineId, statut])
+}
+
+/// Mise d'un participant pour un tour donné.
+model MiseTontine {
+  id            String @id @default(cuid())
+  tourId        String
+  participantId String
+
+  montant BigInt
+  regle   BigInt @default(0)
+
+  /// A_VERSER, PARTIEL, VERSE, EN_RETARD, DEFAUT
+  ///
+  /// `DEFAUT` est le cas grave : un participant qui cesse de verser après
+  /// avoir reçu. La tontine doit pouvoir le nommer, c'est sa seule
+  /// protection.
+  statut String @default("A_VERSER")
+
+  penalite BigInt @default(0)
+
+  verseLe   DateTime?
+  creeLe    DateTime  @default(now())
+  modifieLe DateTime  @updatedAt
+
+  tour        TourTontine        @relation(fields: [tourId], references: [id], onDelete: Cascade)
+  participant ParticipantTontine @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@unique([tourId, participantId])
+  @@index([participantId, statut])
+}

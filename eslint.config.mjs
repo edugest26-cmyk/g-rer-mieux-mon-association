@@ -12,6 +12,12 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+
+    // Code produit par Prisma, plus la glue WebAssembly recopiée depuis
+    // `@prisma/client` : rien n'y est écrit à la main, et l'analyser ne
+    // signalerait que des choix de générateur qu'on ne peut pas corriger.
+    "src/generated/**",
+    ".open-next/**",
   ]),
 ]);
 

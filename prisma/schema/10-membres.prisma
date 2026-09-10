@@ -1,0 +1,280 @@
+// ─────────────────────────────────────────────────────────────
+// MEMBRES, COTISATIONS ET AMENDES
+// ─────────────────────────────────────────────────────────────
+
+model CategorieMembre {
+  id            String @id @default(cuid())
+  associationId String
+
+  nom         String
+  code        String
+  description String?
+  couleur     String?
+
+  /// Une catégorie peut ne pas donner droit de vote : membres d'honneur,
+  /// sympathisants, mineurs selon les statuts.
+  droitDeVote Boolean @default(true)
+  /// Certaines catégories sont dispensées de cotisation (fondateurs,
+  /// membres d'honneur). L'appel les ignore au lieu de les facturer à zéro.
+  exemptCotisation Boolean @default(false)
+
+  position   Int       @default(0)
+  archiveeLe DateTime?
+  creeeLe    DateTime  @default(now())
+  modifieeLe DateTime  @updatedAt
+
+  association Association @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  membres     Membre[]
+  baremes     Bareme[]
+
+  @@unique([associationId, code])
+  @@index([associationId])
+}
+
+model Membre {
+  id            String @id @default(cuid())
+  associationId String
+
+  /// Numéro d'adhérent lisible, unique dans l'association.
+  numero String
+
+  /// PHYSIQUE | MORALE — une association peut compter parmi ses membres
+  /// un groupement, une entreprise ou une autre association.
+  type String @default("PHYSIQUE")
+
+  /// EN_ATTENTE, A_JOUR, EN_RETARD, SUSPENDU, DEMISSIONNAIRE, RADIE, DECEDE
+  statut String @default("EN_ATTENTE")
+
+  /// Compte de connexion, facultatif : la grande majorité des membres
+  /// n'ouvriront jamais l'application. Seul le bureau s'y connecte.
+  compteId String?
+
+  civilite     String?
+  prenom       String?
+  nom          String?
+  /// Raison sociale si type = MORALE.
+  denomination String?
+
+  dateNaissance DateTime?
+  lieuNaissance String?
+  /// M, F, ou null si non renseigné.
+  genre         String?
+  nationalite   String?
+  profession    String?
+
+  /// Le téléphone est la donnée de contact essentielle : c'est par lui que
+  /// passent les convocations, les relances et le mobile money.
+  telephone  String?
+  telephone2 String?
+  email      String?
+
+  /// Numéro utilisé pour les transferts, quand il diffère du principal.
+  telephoneMobileMoney String?
+
+  /// Personne à prévenir en cas d'urgence.
+  ///
+  /// Sur une carte d'association, c'est la mention la plus utile qui soit —
+  /// et pour une structure d'entraide, dont le métier est précisément le
+  /// décès et la maladie, c'est la raison d'être du dos de la carte.
+  ///
+  /// Le lien de parenté n'est pas décoratif : savoir qu'on appelle l'épouse
+  /// plutôt qu'un voisin change la façon d'annoncer la nouvelle.
+  contactUrgenceNom       String?
+  contactUrgenceLien      String?
+  contactUrgenceTelephone String?
+
+  adresse    String?
+  quartier   String?
+  commune    String?
+  prefecture String?
+  pays       String  @default("GN")
+
+  /// Beaucoup d'associations de ressortissants tiennent au village
+  /// d'origine : c'est souvent le lien fondateur du groupe.
+  villageOrigine String?
+
+  categorieId String?
+
+  adhereLe   DateTime  @default(now())
+  sortiLe    DateTime?
+  motifSortie String?
+
+  photoUrl String?
+  notes    String?
+
+  /// Champs libres définis par l'association, en JSON.
+  champsLibres String @default("{}")
+  /// Étiquettes libres, en JSON : ["bureau","chauffeur"].
+  etiquettes   String @default("[]")
+
+  /// Consentements : l'outil manipule des données personnelles, y compris
+  /// dans un pays sans autorité de contrôle active. On les recueille
+  /// quand même — c'est la fiche d'une personne, pas une ligne de tableur.
+  accepteMessages Boolean   @default(true)
+  accepteImage    Boolean   @default(false)
+  consentementLe  DateTime?
+  anonymiseLe     DateTime?
+
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association Association       @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  compte      Compte?           @relation(fields: [compteId], references: [id], onDelete: SetNull)
+  categorie   CategorieMembre?  @relation(fields: [categorieId], references: [id], onDelete: SetNull)
+  appels      AppelCotisation[]
+  reglements  Reglement[]
+  amendes     Amende[]
+  presences   Presence[]
+  pouvoirsRecus Presence[] @relation("PouvoirPorteur")
+  votes       Vote[]
+  mandats     Mandat[]
+  competences CompetenceMembre[]
+
+  // ── Packs métier ──
+  evenementsEntraide    EvenementEntraide[]
+  contributionsEntraide ContributionEntraide[]
+  tontines              ParticipantTontine[]
+
+  @@unique([associationId, numero])
+  @@index([associationId, statut])
+  @@index([associationId, nom])
+  @@index([associationId, telephone])
+  @@index([categorieId])
+}
+
+model CompetenceMembre {
+  id       String @id @default(cuid())
+  membreId String
+  nom      String
+  /// DEBUTANT, MOYEN, CONFIRME
+  niveau   String @default("MOYEN")
+
+  membre Membre @relation(fields: [membreId], references: [id], onDelete: Cascade)
+
+  @@unique([membreId, nom])
+  @@index([membreId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// COTISATIONS
+// ─────────────────────────────────────────────────────────────
+
+/// Barème : ce que doit un membre, selon sa catégorie et la périodicité.
+model Bareme {
+  id            String @id @default(cuid())
+  associationId String
+
+  nom         String
+  description String?
+
+  /// Montant en unité mineure de la devise de l'association.
+  montant BigInt
+
+  /// MENSUELLE, TRIMESTRIELLE, SEMESTRIELLE, ANNUELLE, PONCTUELLE, A_VIE
+  ///
+  /// Le mensuel est le cas le plus courant en Guinée : on cotise à chaque
+  /// réunion, pas une fois l'an.
+  periodicite String @default("MENSUELLE")
+
+  categorieId String?
+
+  /// Montant plancher que le membre peut dépasser librement (cotisation
+  /// de soutien).
+  montantLibre Boolean @default(false)
+
+  /// Droit d'entrée réclamé une seule fois à l'adhésion, distinct de la
+  /// cotisation périodique.
+  estDroitEntree Boolean @default(false)
+
+  valableDu    DateTime?
+  valableAu    DateTime?
+  archiveLe    DateTime?
+  creeLe       DateTime  @default(now())
+  modifieLe    DateTime  @updatedAt
+
+  association Association       @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  categorie   CategorieMembre?  @relation(fields: [categorieId], references: [id], onDelete: SetNull)
+  appels      AppelCotisation[]
+
+  @@index([associationId, archiveLe])
+}
+
+/// Ce qu'un membre doit pour une période donnée.
+model AppelCotisation {
+  id            String  @id @default(cuid())
+  associationId String
+  membreId      String
+  baremeId      String?
+
+  libelle String
+  montant BigInt
+  regle   BigInt @default(0)
+
+  /// A_REGLER, PARTIEL, REGLE, EXONERE, ANNULE
+  statut String @default("A_REGLER")
+
+  periodeDebut DateTime
+  periodeFin   DateTime
+  echeanceLe   DateTime?
+
+  relancesEnvoyees Int       @default(0)
+  derniereRelance  DateTime?
+
+  notes     String?
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association Association @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  membre      Membre      @relation(fields: [membreId], references: [id], onDelete: Cascade)
+  bareme      Bareme?     @relation(fields: [baremeId], references: [id], onDelete: SetNull)
+  reglements  Reglement[]
+
+  @@index([associationId, statut])
+  @@index([associationId, periodeFin])
+  @@index([membreId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// AMENDES
+// ─────────────────────────────────────────────────────────────
+
+/// Sanction pécuniaire prévue par le règlement intérieur : absence à une
+/// réunion, retard, manquement.
+///
+/// Pratique courante et assumée dans la vie associative guinéenne, et
+/// source de recettes réelle. L'absence de ce modèle obligerait le
+/// trésorier à la noter dans un cahier à côté de l'outil.
+model Amende {
+  id            String  @id @default(cuid())
+  associationId String
+  membreId      String
+  reunionId     String?
+
+  /// ABSENCE, RETARD, MANQUEMENT, AUTRE
+  motif   String @default("ABSENCE")
+  libelle String?
+  montant BigInt
+  regle   BigInt @default(0)
+
+  /// A_REGLER, PARTIEL, REGLE, LEVEE, ANNULEE
+  ///
+  /// « Levée » et non « exonérée » : en assemblée, une amende se lève sur
+  /// décision, souvent après explication du membre.
+  statut String @default("A_REGLER")
+
+  infligeeLe DateTime  @default(now())
+  leveeLe    DateTime?
+  motifLevee String?
+
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association Association @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  membre      Membre      @relation(fields: [membreId], references: [id], onDelete: Cascade)
+  reunion     Reunion?    @relation(fields: [reunionId], references: [id], onDelete: SetNull)
+  reglements  Reglement[]
+
+  @@index([associationId, statut])
+  @@index([membreId])
+  @@index([reunionId])
+}

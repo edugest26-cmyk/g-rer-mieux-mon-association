@@ -267,3 +267,139 @@
     filter: var(--logo-filtre);
   }
 }
+
+/* =====================================================================
+   CARTES DE MEMBRE
+   ---------------------------------------------------------------------
+   Une carte est un objet physique : elle a une seule apparence, la même à
+   l'écran, en thème sombre et sur le papier. Ses couleurs sont donc
+   écrites en dur et non prises aux jetons — un thème sombre imprimerait
+   un rectangle noir, illisible et coûteux en encre.
+
+   Format ISO/IEC 7810 ID-1 (85,6 × 54 mm) : celui d'une carte bancaire,
+   donc des étuis et des portefeuilles que les gens possèdent déjà.
+   ===================================================================== */
+
+.carte-membre {
+  width: 85.6mm;
+  height: 54mm;
+  background: #ffffff;
+  color: #101722;
+  border: 1px solid #c6cedb;
+  border-radius: 3mm;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  /* Sans cela, les navigateurs suppriment les aplats à l'impression et la
+     bande d'en-tête disparaît. */
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.carte-membre-bandeau {
+  background: #1259c9;
+  color: #ffffff;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.carte-membre-vignette {
+  background: #e6eefb;
+  color: #0e469f;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+/* Le seul accent chaud d'une carte par ailleurs bleue : c'est ce qui rend
+   la personne à prévenir repérable en une seconde, sur un dos que personne
+   ne lit jamais en entier. Assez clair pour ne rien coûter en encre sur
+   trente cartes. */
+.carte-membre-urgence {
+  background: #fff3e0;
+  color: #7a3e00;
+  border-top: 1px solid #f0d3ad;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+/* Emplacement laissé libre par une dernière rangée incomplète. Il occupe une
+   case de la grille pour que le verso qui suit tombe dans la bonne colonne ;
+   le pointillé n'existe qu'à l'écran, pour qu'on le lise comme voulu et non
+   comme un défaut d'affichage. */
+.carte-vide {
+  width: 85.6mm;
+  height: 54mm;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: 3mm;
+}
+
+/* Deux colonnes à l'écran comme sur le papier.
+
+   La tentation serait de laisser les cartes se répandre sur toute la largeur
+   d'un grand écran ; ce serait une planche qui ment. Ici l'aperçu sert à
+   vérifier l'appariement recto-verso, et il ne le montre que si l'écran
+   dispose les cartes comme l'imprimante. Sur un téléphone, où deux colonnes
+   de 85,6 mm ne tiennent pas, la grille retombe d'elle-même à une. */
+.page-cartes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 85.6mm);
+  gap: 6mm;
+  max-width: calc(85.6mm * 2 + 6mm);
+}
+
+.page-cartes-bloc + .page-cartes-bloc {
+  margin-top: 2rem;
+}
+
+@media print {
+  /* Ne s'impriment que les cartes : ni navigation, ni filtres, ni bouton
+     d'impression, ni intitulés de feuille. */
+  .sans-impression {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff;
+  }
+
+  .page-cartes {
+    display: grid;
+    grid-template-columns: repeat(2, 85.6mm);
+    gap: 6mm;
+    /* Le centrage n'est pas cosmétique : c'est lui qui rend la planche
+       symétrique, donc superposable à elle-même une fois la feuille
+       retournée. Des marges inégales décaleraient tous les versos. */
+    justify-content: center;
+  }
+
+  .page-cartes-bloc + .page-cartes-bloc {
+    margin-top: 0;
+  }
+
+  /* Une feuille par bloc : sans cela, le dos de la première page
+     s'imprimerait derrière la deuxième. */
+  .page-cartes-bloc {
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .page-cartes-bloc:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  /* Une carte coupée en deux par un saut de page est inutilisable. */
+  .carte-membre {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .carte-vide {
+    border: 0;
+  }
+
+  @page {
+    size: A4;
+    margin: 8mm;
+  }
+}

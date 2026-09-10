@@ -1,0 +1,246 @@
+// ─────────────────────────────────────────────────────────────
+// RÉUNIONS, PRÉSENCES, DÉCISIONS, MANDATS ET DOCUMENTS
+// ─────────────────────────────────────────────────────────────
+
+model Reunion {
+  id            String @id @default(cuid())
+  associationId String
+
+  titre String
+  /// AG_ORDINAIRE, AG_EXTRAORDINAIRE, BUREAU, CONSEIL, ASSEMBLEE_MENSUELLE,
+  /// COMMISSION, AUTRE
+  ///
+  /// `ASSEMBLEE_MENSUELLE` n'est pas une AG au sens statutaire : c'est la
+  /// réunion ordinaire du groupe, où l'on cotise et où l'on discute. C'est
+  /// de loin la plus fréquente, et celle qui génère présences et amendes.
+  type String @default("ASSEMBLEE_MENSUELLE")
+
+  /// PROGRAMMEE, CONVOQUEE, EN_COURS, TENUE, PV_APPROUVE, ANNULEE
+  statut String @default("PROGRAMMEE")
+
+  debutLe DateTime
+  finLe   DateTime?
+
+  lieu     String?
+  adresse  String?
+  lienEnLigne String?
+
+  ordreDuJour String?
+
+  /// Quorum exigé, en pour mille des voix (500 = 50 %). Le pour mille
+  /// évite les arrondis sur les statuts qui exigent « les deux tiers ».
+  quorumPourMille Int @default(0)
+
+  /// Constat d'ouverture de séance.
+  nbPresents   Int      @default(0)
+  nbRepresentes Int     @default(0)
+  baseVotante  Int      @default(0)
+  quorumAtteint Boolean?
+
+  convoqueeLe DateTime?
+  /// Procès-verbal.
+  proces      String?
+  pvApprouveLe DateTime?
+
+  /// Montant de l'amende encourue pour absence non excusée à cette
+  /// réunion. Zéro si le règlement n'en prévoit pas.
+  amendeAbsence BigInt @default(0)
+  amendeRetard  BigInt @default(0)
+
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association Association  @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  presences   Presence[]
+  resolutions Resolution[]
+  amendes     Amende[]
+  documents   Document[]
+
+  @@index([associationId, debutLe])
+  @@index([associationId, statut])
+}
+
+/// Feuille de présence et pouvoirs.
+model Presence {
+  id        String @id @default(cuid())
+  reunionId String
+  membreId  String
+
+  /// CONVOQUE, PRESENT, REPRESENTE, ABSENT, EXCUSE
+  statut String @default("CONVOQUE")
+
+  /// Membre porteur du pouvoir, quand statut = REPRESENTE.
+  pouvoirAId String?
+  /// Voix détenues : la sienne, plus les pouvoirs reçus.
+  voix       Int     @default(1)
+
+  arriveLe   DateTime?
+  /// Retard constaté, en minutes. Sert à déclencher l'amende de retard.
+  retardMinutes Int?
+  signatureUrl  String?
+
+  reunion   Reunion @relation(fields: [reunionId], references: [id], onDelete: Cascade)
+  membre    Membre  @relation(fields: [membreId], references: [id], onDelete: Cascade)
+  /// Porteur du pouvoir. Savoir qui detient combien de voix est ce qui
+  /// permet de verifier un quorum apres coup.
+  pouvoirA  Membre? @relation("PouvoirPorteur", fields: [pouvoirAId], references: [id], onDelete: SetNull)
+
+  @@unique([reunionId, membreId])
+  @@index([reunionId, statut])
+  @@index([membreId])
+}
+
+/// Point soumis au vote.
+model Resolution {
+  id        String  @id @default(cuid())
+  reunionId String?
+
+  numero      Int
+  titre       String
+  description String?
+
+  /// SIMPLE, ABSOLUE, DEUX_TIERS, TROIS_QUARTS, UNANIMITE
+  regleMajorite String @default("SIMPLE")
+  /// Scrutin secret : le dépouillement ne montre plus qui a voté quoi.
+  secret        Boolean @default(false)
+
+  ouvertLe DateTime?
+  clotLe   DateTime?
+
+  /// BROUILLON, OUVERTE, CLOSE, ADOPTEE, REJETEE, RETIREE
+  statut String @default("BROUILLON")
+
+  pour       Int @default(0)
+  contre     Int @default(0)
+  abstention Int @default(0)
+
+  position  Int      @default(0)
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  reunion Reunion? @relation(fields: [reunionId], references: [id], onDelete: SetNull)
+  votes   Vote[]
+
+  @@index([reunionId])
+}
+
+model Vote {
+  id           String @id @default(cuid())
+  resolutionId String
+  membreId     String
+
+  /// POUR, CONTRE, ABSTENTION
+  choix String
+  /// Poids du vote au moment du scrutin, pouvoirs inclus.
+  poids Int    @default(1)
+
+  emisLe    DateTime @default(now())
+  adresseIp String?
+
+  resolution Resolution @relation(fields: [resolutionId], references: [id], onDelete: Cascade)
+  membre     Membre     @relation(fields: [membreId], references: [id], onDelete: Cascade)
+
+  @@unique([resolutionId, membreId])
+  @@index([resolutionId])
+}
+
+/// Mandat électif au sein du bureau.
+model Mandat {
+  id            String @id @default(cuid())
+  associationId String
+  membreId      String
+
+  /// PRESIDENT, VICE_PRESIDENT, SECRETAIRE_GENERAL, SECRETAIRE_ADJOINT,
+  /// TRESORIER, TRESORIER_ADJOINT, COMMISSAIRE_AUX_COMPTES,
+  /// CHARGE_ORGANISATION, CONSEILLER, AUTRE
+  ///
+  /// `COMMISSAIRE_AUX_COMPTES` est le contrôleur interne élu par
+  /// l'assemblée, pas le professionnel agréé : dans la plupart des
+  /// associations guinéennes c'est un membre qui vérifie la caisse.
+  role  String
+  titre String?
+
+  debutLe DateTime
+  finLe   DateTime?
+  /// Réunion au cours de laquelle le mandat a été confié.
+  eluAReunionId String?
+
+  /// Le mandat donne-t-il accès aux fonds ?
+  accesCaisse Boolean @default(false)
+
+  notes     String?
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association Association @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  membre      Membre      @relation(fields: [membreId], references: [id], onDelete: Cascade)
+
+  @@index([associationId, role])
+  @@index([associationId, finLe])
+  @@index([membreId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// DOCUMENTS
+// ─────────────────────────────────────────────────────────────
+
+model DossierDocument {
+  id            String  @id @default(cuid())
+  associationId String
+  parentId      String?
+
+  nom      String
+  systeme  Boolean @default(false)
+  position Int     @default(0)
+
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association Association @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  parent    DossierDocument?  @relation("Arborescence", fields: [parentId], references: [id], onDelete: Cascade)
+  enfants   DossierDocument[] @relation("Arborescence")
+  documents Document[]
+
+  @@index([associationId, parentId])
+}
+
+model Document {
+  id            String  @id @default(cuid())
+  associationId String
+  dossierId     String?
+  reunionId     String?
+
+  nom         String
+  description String?
+
+  /// STATUTS, REGLEMENT_INTERIEUR, RECEPISSE, PV, RAPPORT, CONTRAT,
+  /// FACTURE, RECU, ATTESTATION, PHOTO, AUTRE
+  type String @default("AUTRE")
+
+  fichierUrl String
+  mimeType   String?
+  taille     Int     @default(0)
+  empreinte  String?
+
+  version Int @default(1)
+  /// BUREAU, MEMBRES, PUBLIC
+  visibilite String @default("BUREAU")
+
+  etiquettes String @default("[]")
+  /// Échéance à surveiller : agrément, assurance, convention de bailleur.
+  expireLe   DateTime?
+
+  deposeParId String?
+  archiveLe   DateTime?
+
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association Association      @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  dossier     DossierDocument? @relation(fields: [dossierId], references: [id], onDelete: SetNull)
+  reunion     Reunion?         @relation(fields: [reunionId], references: [id], onDelete: SetNull)
+
+  @@index([associationId, type])
+  @@index([associationId, expireLe])
+  @@index([dossierId])
+}

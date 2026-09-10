@@ -34,6 +34,10 @@ yarn-error.log*
 .env*
 !.env.example
 
+# Secrets de wrangler dev : mêmes identifiants que .env, même exigence.
+.dev.vars
+.dev.vars.*
+
 # vercel
 .vercel
 
@@ -48,3 +52,7 @@ next-env.d.ts
 
 # client Prisma genere (recree par `prisma generate`, voir le script postinstall)
 /src/generated/
+
+# Cloudflare Workers (sortie de construction)
+/.open-next/
+.wrangler/

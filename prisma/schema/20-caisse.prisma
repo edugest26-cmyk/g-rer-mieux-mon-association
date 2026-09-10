@@ -1,0 +1,286 @@
+// ─────────────────────────────────────────────────────────────
+// CAISSE, RÈGLEMENTS ET COMPTABILITÉ
+// ─────────────────────────────────────────────────────────────
+//
+// Deux niveaux, choisis par l'association :
+//
+//   CAISSE     — livre de recettes et de dépenses. Ce que tient réellement
+//                un trésorier bénévole : ce qui entre, ce qui sort, ce qui
+//                reste. Suffit à la très grande majorité des structures.
+//
+//   SYSCOHADA  — partie double sur le plan comptable OHADA, obligatoire
+//                dès qu'un bailleur ou un commissaire aux comptes l'exige.
+//                Se superpose au livre de caisse, ne le remplace pas : les
+//                mouvements restent saisis de la même façon, et l'écriture
+//                comptable s'y rattache.
+
+/// Un contenant d'argent : la caisse physique du trésorier, un compte
+/// bancaire, ou un portefeuille mobile money.
+///
+/// Le mobile money mérite d'être un contenant à part entière et non un
+/// simple moyen de paiement : il a son propre solde, que le trésorier
+/// rapproche du relevé de l'opérateur.
+model Caisse {
+  id            String @id @default(cuid())
+  associationId String
+
+  nom String
+  /// ESPECES, BANQUE, ORANGE_MONEY, MTN_MOMO, AUTRE
+  type String @default("ESPECES")
+
+  /// Renseignés selon le type : banque et IBAN, ou numéro du portefeuille.
+  banque     String?
+  numeroCompte String?
+  telephone  String?
+
+  soldeInitial BigInt  @default(0)
+  devise       String  @default("GNF")
+
+  /// Membre du bureau qui détient physiquement cette caisse. Savoir chez
+  /// qui est l'argent est une question qu'une assemblée pose vraiment.
+  detenteurId String?
+
+  archiveeLe DateTime?
+  creeeLe    DateTime  @default(now())
+  modifieeLe DateTime  @updatedAt
+
+  association Association       @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  mouvements  MouvementCaisse[]
+  reglements  Reglement[]
+
+  @@index([associationId, archiveeLe])
+}
+
+/// Une entrée ou une sortie d'argent. C'est l'unité de base du livre de
+/// caisse, et le point d'ancrage de tout le reste.
+model MouvementCaisse {
+  id            String @id @default(cuid())
+  associationId String
+  caisseId      String
+
+  /// ENTREE | SORTIE
+  sens    String
+  montant BigInt
+
+  libelle String
+  /// Rubrique de recette ou de dépense, choisie dans une liste que
+  /// l'association définit : « cotisations », « location salle »,
+  /// « transport », « aide décès »…
+  rubrique String?
+
+  date        DateTime
+  reference   String?
+  justificatifUrl String?
+
+  /// BROUILLON, VALIDE, ANNULE
+  statut String @default("VALIDE")
+
+  /// Rattachement au module qui a généré le mouvement, quand il y en a un.
+  /// Permet de remonter du chiffre à son origine sans dupliquer la donnée.
+  origineType String?
+  origineId   String?
+
+  ecritureId String?
+
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association Association @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  caisse      Caisse      @relation(fields: [caisseId], references: [id], onDelete: Restrict)
+  ecriture    Ecriture?   @relation(fields: [ecritureId], references: [id], onDelete: SetNull)
+  reglement   Reglement?
+
+  @@index([associationId, date])
+  @@index([associationId, statut])
+  @@index([caisseId, date])
+}
+
+/// Encaissement rattaché à ce qu'il solde : une cotisation, une amende, ou
+/// une contribution d'un pack métier.
+model Reglement {
+  id            String  @id @default(cuid())
+  associationId String
+  membreId      String?
+  caisseId      String?
+  mouvementId   String? @unique
+
+  appelId  String?
+  amendeId String?
+
+  montant BigInt
+  date    DateTime @default(now())
+
+  /// ESPECES, ORANGE_MONEY, MTN_MOMO, VIREMENT, CHEQUE, AUTRE
+  ///
+  /// L'ordre n'est pas anodin : ce sont les trois premiers qui servent en
+  /// pratique. Le chèque figure pour mémoire.
+  moyen String @default("ESPECES")
+
+  /// Référence de la transaction mobile money, telle que reçue par SMS.
+  /// C'est elle qui permet le rapprochement avec le relevé de l'opérateur,
+  /// et qui tranche une contestation.
+  referenceTransaction String?
+  /// Numéro émetteur, quand il diffère de celui du membre.
+  telephoneEmetteur    String?
+
+  /// EN_ATTENTE, ENCAISSE, ECHOUE, REMBOURSE
+  statut String @default("ENCAISSE")
+
+  /// Qui a encaissé. Dans une association, l'argent passe de main en main :
+  /// tracer le receveur protège autant le membre que le trésorier.
+  encaisseParId String?
+
+  notes  String?
+  creeLe DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association Association      @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  membre      Membre?          @relation(fields: [membreId], references: [id], onDelete: SetNull)
+  caisse      Caisse?          @relation(fields: [caisseId], references: [id], onDelete: SetNull)
+  mouvement   MouvementCaisse? @relation(fields: [mouvementId], references: [id], onDelete: SetNull)
+  appel       AppelCotisation? @relation(fields: [appelId], references: [id], onDelete: SetNull)
+  amende      Amende?          @relation(fields: [amendeId], references: [id], onDelete: SetNull)
+
+  @@index([associationId, date])
+  @@index([membreId])
+  @@index([appelId])
+  @@index([amendeId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// NIVEAU SYSCOHADA (facultatif)
+// ─────────────────────────────────────────────────────────────
+
+model Exercice {
+  id            String   @id @default(cuid())
+  associationId String
+  libelle       String
+  debut         DateTime
+  fin           DateTime
+  /// OUVERT, EN_CLOTURE, CLOS
+  statut        String   @default("OUVERT")
+  closLe        DateTime?
+
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association Association @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  ecritures   Ecriture[]
+
+  @@unique([associationId, libelle])
+  @@index([associationId, statut])
+}
+
+/// Compte du plan comptable OHADA.
+///
+/// Classes SYSCOHADA : 1 ressources durables, 2 actif immobilisé,
+/// 3 stocks, 4 tiers, 5 trésorerie, 6 charges, 7 produits,
+/// 8 charges et produits hors activités ordinaires.
+model CompteComptable {
+  id            String @id @default(cuid())
+  associationId String
+
+  numero  String
+  libelle String
+  /// ACTIF, PASSIF, CAPITAUX, CHARGE, PRODUIT
+  nature  String
+  parentId String?
+
+  systeme    Boolean   @default(false)
+  archiveLe  DateTime?
+  creeLe     DateTime  @default(now())
+  modifieLe  DateTime  @updatedAt
+
+  association Association @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  parent   CompteComptable?  @relation("Arborescence", fields: [parentId], references: [id], onDelete: SetNull)
+  enfants  CompteComptable[] @relation("Arborescence")
+  lignes   LigneEcriture[]
+
+  @@unique([associationId, numero])
+  @@index([associationId, nature])
+  @@index([parentId])
+}
+
+/// Écriture comptable. L'équilibre débit = crédit est vérifié
+/// applicativement avant validation.
+model Ecriture {
+  id            String  @id @default(cuid())
+  associationId String
+  exerciceId    String?
+
+  reference String
+  libelle   String
+  date      DateTime
+  /// RECETTE, DEPENSE, VIREMENT, OUVERTURE, CLOTURE, REGULARISATION
+  nature    String
+  /// BROUILLON, VALIDEE, ANNULEE
+  statut    String @default("BROUILLON")
+
+  total BigInt
+
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association Association @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  exercice   Exercice?         @relation(fields: [exerciceId], references: [id], onDelete: SetNull)
+  lignes     LigneEcriture[]
+  mouvements MouvementCaisse[]
+
+  @@unique([associationId, reference])
+  @@index([associationId, date])
+  @@index([exerciceId])
+}
+
+model LigneEcriture {
+  id         String @id @default(cuid())
+  ecritureId String
+  compteId   String
+
+  libelle String?
+  debit   BigInt  @default(0)
+  credit  BigInt  @default(0)
+  position Int    @default(0)
+
+  ecriture Ecriture        @relation(fields: [ecritureId], references: [id], onDelete: Cascade)
+  compte   CompteComptable @relation(fields: [compteId], references: [id], onDelete: Restrict)
+
+  @@index([ecritureId])
+  @@index([compteId])
+}
+
+/// Budget prévisionnel, voté en assemblée.
+model Budget {
+  id            String   @id @default(cuid())
+  associationId String
+  exerciceId    String?
+
+  nom    String
+  /// BROUILLON, VOTE, CLOS
+  statut String @default("BROUILLON")
+
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association Association @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  lignes      LigneBudget[]
+
+  @@index([associationId, statut])
+}
+
+model LigneBudget {
+  id       String @id @default(cuid())
+  budgetId String
+
+  libelle String
+  /// RECETTE | DEPENSE
+  sens    String @default("DEPENSE")
+  prevu   BigInt @default(0)
+  /// Rubrique du livre de caisse, pour rapprocher le prévu du réalisé même
+  /// sans plan comptable.
+  rubrique String?
+  position Int    @default(0)
+
+  budget Budget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@index([budgetId])
+}

@@ -1,0 +1,66 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "germa",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-08-31",
+
+  // `nodejs_compat` est indispensable : l'application utilise `node:crypto`
+  // (jetons de session et de réinitialisation) et le pilote PostgreSQL ouvre
+  // une connexion TCP, deux choses absentes du runtime Workers par défaut.
+  "compatibility_flags": ["nodejs_compat"],
+
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+
+  "observability": {
+    "enabled": true
+  },
+
+  // Coût du hachage des mots de passe. Absent, il vaut 600 000 itérations
+  // (recommandation OWASP), soit ~500 ms de processeur — au-delà des 10 ms
+  // qu'accorde le plan gratuit, sur lequel aucune connexion n'aboutirait.
+  //
+  // Ce n'est pas un secret mais un réglage : il a sa place ici, en clair,
+  // pour que le compromis retenu soit lisible dans le dépôt.
+  //
+  // ATTENTION à l'ordre : une empreinte porte le nombre d'itérations avec
+  // lequel elle a été créée. Un compte créé à 600 000 restera vérifié à
+  // 600 000 — donc inconnectable sur le plan gratuit. Posez la variable
+  // AVANT de créer le premier compte.
+  //
+  // Plan gratuit retenu : 10 000, le plancher qu'accepte le code
+  // (src/core/auth/empreinte.ts refuse moins, et ferait alors échouer chaque
+  // connexion). ~10 ms de processeur mesurées sur poste de développement :
+  // à confirmer dans les journaux du Worker après le premier déploiement.
+  "vars": {
+    "PBKDF2_ITERATIONS": "10000"
+  },
+
+  // Un Worker ne garde pas de pool entre deux requêtes : sans intermédiaire,
+  // chaque invocation ouvrirait sa propre connexion PostgreSQL et la base
+  // atteindrait sa limite en quelques secondes de trafic. Hyperdrive tient ce
+  // pool côté Cloudflare, et c'est le seul chemin vers PostgreSQL que
+  // Cloudflare documente depuis un Worker.
+  //
+  // À créer une fois, avec la chaîne Supabase en connexion DIRECTE (port 5432,
+  // pas le pooler) — Hyperdrive fait lui-même le pooling :
+  //
+  //   npx wrangler hyperdrive create germa-db --connection-string="postgres://…:5432/postgres"
+  //
+  // puis coller l'identifiant renvoyé ci-dessous.
+  //
+  // Pour `wrangler dev`, aucun Hyperdrive n'est nécessaire : la chaîne locale
+  // se donne par variable d'environnement, ce qui évite d'écrire un mot de
+  // passe dans un fichier suivi par git —
+  //
+  //   WRANGLER_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="postgres://…"
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "REMPLACER_PAR_ID_HYPERDRIVE"
+    }
+  ]
+
+}

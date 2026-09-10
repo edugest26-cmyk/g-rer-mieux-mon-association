@@ -1,85 +1,103 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { redirect } from 'next/navigation'
 
-import { logout } from '@/app/(auth)/actions'
-import { Logo } from '@/components/logo'
-import { SubmitButton } from '@/components/submit-button'
-import { Card, Chip } from '@/components/ui'
-import { getUserOrganizations, requireUser } from '@/lib/auth/dal'
-import { ORG_KIND_LABELS, ROLE_LABELS, type OrgKind, type Role } from '@/lib/enums'
-import { initials } from '@/lib/format'
+import { exigerCompte, mesAssociations } from '@core/auth/dal'
+import { NATURE_LIBELLES, ROLE_LIBELLES, type Nature, type Role } from '@core/enums'
+import { initiales } from '@core/format'
+import { BoutonEnvoi } from '@core/ui/bouton-envoi'
+import { BOUTONS, Carte, EtatVide, Pastille } from '@core/ui/composants'
+import { Logo } from '@core/ui/logo'
+import { deconnexion } from '@modules/compte/actions'
 
 export const metadata: Metadata = { title: 'Mes associations' }
 
-export default async function OrganizationsPage() {
-  const user = await requireUser()
-  const organizations = await getUserOrganizations()
+export default async function PageAssociations() {
+  const compte = await exigerCompte()
+  const associations = await mesAssociations()
 
-  // Un seul rattachement : le choix n'a pas lieu d'être, on entre directement.
-  if (organizations.length === 1) {
-    redirect(`/${organizations[0]!.slug}/tableau-de-bord`)
-  }
+  /*
+    Cette page n'escamote plus le cas d'une seule association.
+
+    Elle redirigeait auparavant vers l'unique association trouvée, ce qui
+    paraissait aimable mais la rendait inatteignable : le lien « mes
+    associations » de l'en-tête y revenait pour en repartir aussitôt, et le
+    bouton ci-dessous avec elle. Entrer directement reste le comportement
+    normal — c'est désormais la connexion qui s'en charge.
+  */
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-12">
+    <div className="mx-auto max-w-2xl px-4 py-10">
       <Link href="/" className="mb-8 inline-block" aria-label="GERMA, accueil">
         <Logo width={132} variant="mark" />
       </Link>
 
-      <div className="mb-8 flex items-center justify-between gap-4">
-        <div>
+      <div className="mb-6 flex items-center justify-between gap-4">
+        <div className="min-w-0">
           <h1 className="text-xl font-semibold tracking-tight text-ink">
-            Bonjour {user.firstName}
+            Bonjour {compte.prenom}
           </h1>
           <p className="mt-1 text-sm text-ink-soft">
-            {organizations.length === 0
+            {associations.length === 0
               ? "Vous n'êtes rattaché à aucune association."
-              : 'Choisissez l’association à gérer.'}
+              : 'Choisissez l’association à ouvrir.'}
           </p>
         </div>
 
-        <form action={logout}>
-          <SubmitButton variant="ghost" pendingLabel="…">
+        <form action={deconnexion}>
+          <BoutonEnvoi variante="discret" enCours="…">
             Se déconnecter
-          </SubmitButton>
+          </BoutonEnvoi>
         </form>
       </div>
 
-      <div className="space-y-3">
-        {organizations.map((org) => (
-          <Link key={org.id} href={`/${org.slug}/tableau-de-bord`} className="block">
-            <Card className="flex items-center gap-4 px-5 py-4 transition-colors hover:border-brand">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-sm font-semibold text-brand-dark">
-                {initials(org.name)}
-              </span>
+      {associations.length === 0 ? (
+        <Carte>
+          <EtatVide
+            titre="Aucune association pour l’instant"
+            description="Créez la vôtre — trois questions suffisent. Si quelqu’un doit vous y rattacher, demandez-lui de vous ouvrir un accès depuis ses réglages."
+          />
+          <div className="flex justify-center px-4 pb-5">
+            <Link href="/associations/nouvelle" className={BOUTONS.principal}>
+              Créer une association
+            </Link>
+          </div>
+        </Carte>
+      ) : (
+        <>
+          <div className="space-y-3">
+            {associations.map((asso) => (
+              <Link key={asso.id} href={`/${asso.slug}/aujourdhui`} className="block">
+                <Carte className="flex items-center gap-4 px-4 py-4 transition-colors hover:border-brand sm:px-5">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-sm font-semibold text-brand-dark">
+                    {initiales(asso.nom)}
+                  </span>
 
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-medium text-ink">{org.name}</p>
-                <p className="truncate text-sm text-ink-faint">
-                  {ORG_KIND_LABELS[org.kind as OrgKind] ?? org.kind}
-                </p>
-              </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-ink">{asso.nom}</p>
+                    <p className="truncate text-sm text-ink-faint">
+                      {NATURE_LIBELLES[asso.nature as Nature] ?? asso.nature}
+                    </p>
+                  </div>
 
-              <Chip tone="brand">{ROLE_LABELS[org.role as Role] ?? org.role}</Chip>
-            </Card>
-          </Link>
-        ))}
-      </div>
+                  <Pastille ton="marque">{ROLE_LIBELLES[asso.role as Role] ?? asso.role}</Pastille>
+                </Carte>
+              </Link>
+            ))}
+          </div>
 
-      <Card className="mt-6 px-5 py-4">
-        <p className="text-sm font-medium text-ink">Créer une autre association</p>
-        <p className="mt-1 text-sm text-ink-faint">
-          Un même compte peut gérer plusieurs structures, chacune avec ses adhérents et sa
-          comptabilité, strictement cloisonnées.
-        </p>
-        <Link
-          href="/associations/nouvelle"
-          className="mt-3 inline-block text-sm font-medium text-brand hover:underline"
-        >
-          Créer une association
-        </Link>
-      </Card>
+          {/* Discret quand il y a déjà une association : en créer une seconde
+              est une action rare, elle ne doit pas rivaliser avec celle qu'on
+              vient ouvrir tous les jours. */}
+          <div className="mt-5 text-center">
+            <Link
+              href="/associations/nouvelle"
+              className="text-sm font-medium text-brand hover:underline"
+            >
+              Créer une autre association
+            </Link>
+          </div>
+        </>
+      )}
     </div>
   )
 }

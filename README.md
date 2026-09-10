@@ -50,7 +50,7 @@ navigation, et son accès direct par URL renvoie une page 403.
 ### Multi-association (multi-tenant)
 
 L'isolation repose sur une colonne `organizationId` portée par chaque modèle métier, et sur
-un point de passage unique : `requireOrganization(slug)` dans `src/lib/auth/dal.ts`. C'est la
+un point de passage unique : `requireOrganization(slug)` dans `src/core/auth/dal.ts`. C'est la
 seule fonction qui vérifie que l'utilisateur connecté appartient bien à l'association
 demandée ; toutes les requêtes Prisma filtrent ensuite sur cet `organizationId`.
 
@@ -76,82 +76,193 @@ connexion, qui valide réellement la session.
 
 ### Permissions
 
-`src/lib/permissions.ts` définit les permissions `domaine.action` et le socle attaché à
+`src/core/permissions.ts` définit les permissions `domaine.action` et le socle attaché à
 chaque rôle (propriétaire, administrateur, trésorier, secrétaire, responsable, adhérent,
 lecteur). Le champ JSON `Membership.permissions` permet d'ajuster ce socle au cas par cas
 sans créer de rôle supplémentaire. Les Server Actions qui écrivent appellent
 `requirePermission()`.
 
+### Organisation du code
+
+Trois couches, sur le modèle de GMA :
+
+| Dossier | Rôle |
+| ------- | ---- |
+| `src/core/` | Le socle : base, authentification, permissions, rubriques, e-mail, composants d'interface. Ne connaît aucun métier. |
+| `src/modules/` | Un dossier par métier — adhérents, cotisations, événements… — contenant ses Server Actions et ses formulaires. |
+| `src/app/` | Les routes Next.js, minces : elles chargent les données et appellent les modules. |
+
+Les alias `@core/*` et `@modules/*` sont déclarés dans `tsconfig.json`. Un module ne doit
+jamais en importer un autre : ce qu'ils partagent remonte dans `core`.
+
 ### Base de données
 
 Schéma éclaté en un fichier par module dans `prisma/schema/` :
 
-| Fichier                | Contenu                                                           |
-| ---------------------- | ----------------------------------------------------------------- |
-| `00-core.prisma`       | Associations, comptes, sessions, rôles, abonnement, journal        |
-| `10-members.prisma`    | Adhérents, catégories, barèmes, appels de cotisation               |
-| `20-finance.prisma`    | Exercices, plan comptable, écritures, factures, dons, reçus, budget |
-| `30-events.prisma`     | Événements, billetterie, inscriptions, ressources                  |
-| `40-governance.prisma` | Réunions, présences et pouvoirs, résolutions, votes, mandats, GED  |
+| Fichier                     | Contenu                                                                     |
+| --------------------------- | --------------------------------------------------------------------------- |
+| `00-socle.prisma`           | Association, comptes, sessions, jetons, adhésions, invitations, abonnement, journal |
+| `10-membres.prisma`         | Catégories, membres, compétences, barèmes, appels de cotisation, amendes    |
+| `20-caisse.prisma`          | Caisses, mouvements, règlements, exercices, plan comptable, écritures, budgets |
+| `30-vie-associative.prisma` | Réunions, présences et pouvoirs, résolutions, votes, mandats, documents     |
+| `50-pack-entraide.prisma`   | Barème d'aide, événements familiaux, contributions                          |
+| `51-pack-tontine.prisma`    | Tontines, participants, tours, mises                                        |
 
 Conventions transverses :
 
-- **montants en centimes** (`Int`) et jamais en flottants — l'erreur d'arrondi devient
-  visible dès qu'on additionne quelques centaines de cotisations ;
+- **montants en `BigInt`, dans l'unité mineure de la devise** — le franc guinéen n'a pas de
+  subdivision (`deviseDecimales = 0`), l'euro en a deux. Jamais de flottant : l'erreur
+  d'arrondi devient indéfendable dès qu'on additionne quelques centaines de cotisations, et
+  un entier 32 bits déborderait silencieusement au-delà de 2,1 milliards GNF ;
 - **statuts en `String` plutôt qu'en `enum`** : les valeurs admises et leurs libellés
-  français vivent dans `src/lib/enums.ts`, ce qui permet d'ajouter un statut sans migration ;
-- **comptabilité en partie double** : `TransactionLine` porte un débit ou un crédit,
-  l'équilibre étant vérifié applicativement.
+  français vivent dans `src/core/enums.ts`, ce qui permet d'ajouter un statut sans migration ;
+- **isolation par `associationId`** : chaque modèle métier le porte, et tout index ou
+  contrainte d'unicité commence par lui ;
+- **deux niveaux comptables** : livre de caisse (`MouvementCaisse`) pour la plupart des
+  associations, partie double OHADA (`Ecriture` / `LigneEcriture`) pour celles qui la tiennent.
 
-## Déploiement (Vercel + Supabase)
+## Déploiement (Cloudflare Workers + Supabase)
 
-PostgreSQL est utilisé en développement comme en production : le déploiement ne change que
-les chaînes de connexion.
+L'application tourne sur Cloudflare Workers via [`@opennextjs/cloudflare`](https://opennext.js.org/cloudflare),
+qui adapte la construction Next.js au runtime Workers.
+
+> **À savoir avant de s'engager.** Cloudflare n'est pas un *adaptateur vérifié* au sens de
+> Next.js : la documentation officielle précise que « le support des fonctionnalités et la
+> compatibilité peuvent varier ». Et la construction signale que la prise en charge du
+> middleware Node — notre `src/proxy.ts` — est **expérimentale** chez OpenNext. C'est le
+> point à surveiller en premier si un comportement d'authentification devient étrange.
+
+### 0. Le plan Workers — à trancher avant tout le reste
+
+**Le plan gratuit accorde 10 ms de processeur par requête**, sans possibilité de le relever.
+Deux traitements de l'application dépassent ce budget de très loin — mesurés sur un poste de
+développement, l'ordre de grandeur étant le même sur Workers :
+
+| Traitement | Coût processeur | Budget gratuit |
+| ---------- | --------------- | -------------- |
+| Hachage PBKDF2, 600 000 itérations | ~525 ms | 10 ms |
+| ~~Planche de 32 cartes~~ | ~~172 ms~~ → **0** | déplacé dans le navigateur |
+
+Le reste de l'application, lui, y tiendrait : les pages qui lisent la base attendent le
+réseau, et l'attente ne compte pas dans le temps processeur.
+
+Les codes QR ne sont plus un obstacle : ils sont désormais dessinés par le navigateur
+(`src/modules/membres/code-qr.tsx`), ce qui allège aussi fortement la page. **Reste le
+hachage**, seul traitement qui déborde encore, et qui n'admet que deux issues :
+
+- **Workers Paid** (5 $/mois) : 30 s par défaut, rien à changer dans le code.
+- **Rester gratuit** en abaissant les itérations à 10 000 — le plancher qu'accepte le code —,
+  par la variable `PBKDF2_ITERATIONS`. Le hachage devient alors 60 fois moins coûteux à attaquer — un
+  choix qui se défend selon ce qu'on protège, mais qui se décide en connaissance de cause.
+  Le nombre d'itérations étant inscrit dans chaque empreinte, passer au plan payant plus tard
+  remet automatiquement chaque compte au niveau fort à sa connexion suivante.
+
+> **L'ordre compte.** Une empreinte est vérifiée avec le nombre d'itérations qui y est
+> inscrit, pas avec celui du réglage courant. Un compte créé à 600 000 restera donc vérifié
+> à 600 000 — et resterait inconnectable sur le plan gratuit même après avoir abaissé la
+> variable. Sur ce plan, posez `PBKDF2_ITERATIONS` **avant** de créer le premier compte.
+
+Hyperdrive, en revanche, ne pose pas de problème : il est inclus dans le plan gratuit, à
+100 000 requêtes de base par jour — très au-delà des besoins d'une association.
 
 ### 1. Base Supabase
 
-Créez un projet Supabase **en région européenne** (les fiches adhérents contiennent des
-données personnelles au sens du RGPD). Dans *Project Settings › Database*, relevez deux
-chaînes distinctes :
+Créez un projet **en région européenne** (les fiches adhérents sont des données personnelles
+au sens du RGPD). Dans *Project Settings › Database*, relevez deux chaînes distinctes :
 
-| Variable       | Chaîne Supabase à utiliser | Pourquoi |
-| -------------- | -------------------------- | -------- |
-| `DATABASE_URL` | **Transaction pooler** (port 6543) | Chaque fonction serverless ouvre sa connexion ; sans pooling, PostgreSQL épuise son quota. |
-| `DIRECT_URL`   | **Direct connection** (port 5432)  | Migrate pose des verrous de session et crée une base fantôme, qu'un pooler en mode transaction ne relaie pas. |
-
-> Si l'application remonte des erreurs de *prepared statements*, basculez `DATABASE_URL` sur
-> le **Session pooler** : il les gère, au prix de connexions moins nombreuses.
+| Variable       | Chaîne Supabase | Pourquoi |
+| -------------- | --------------- | -------- |
+| `DATABASE_URL` | **Transaction pooler** (port 6543) | Chemin de repli de l'application si Hyperdrive n'est pas lié. |
+| `DIRECT_URL`   | **Direct connection** (port 5432)  | Migrate pose des verrous de session et crée une base fantôme, qu'un pooler en mode transaction ne relaie pas. Sert depuis votre poste, et à créer Hyperdrive. |
 
 ### 2. Migrations
 
-Elles ne sont **pas** jouées automatiquement au déploiement. Depuis votre poste, une fois
-`DIRECT_URL` pointant vers Supabase :
+Elles ne partent **pas** du Worker. Depuis votre poste, `DIRECT_URL` pointant sur Supabase :
 
 ```bash
 npm run db:deploy
 ```
 
-Vous pouvez aussi confier ce rôle à Vercel en réglant sa *Build Command* sur
-`npx prisma migrate deploy && npm run build`. Sachez alors qu'un déploiement de
-**prévisualisation migrerait la base de production** : ne le faites que si toutes les
-branches visent la même base.
+Sur une base neuve, deux migrations s'appliquent : `init_guinee` et `contact_urgence`.
 
-### 3. Vercel
+Ne jouez jamais `db:seed` sur la base de production : il efface et recrée l'association de
+démonstration.
 
-Importez le dépôt, choisissez la région **Paris (cdg1)** pour rapprocher les fonctions de la
-base, et déclarez `DATABASE_URL`, `DIRECT_URL` et `NEXT_PUBLIC_APP_URL`. Le script
-`postinstall` régénère le client Prisma à chaque build — le dossier `src/generated/` n'est
-volontairement pas versionné.
+### 3. Hyperdrive
 
-### 4. Premier compte
+Un Worker ne garde pas de pool entre deux requêtes : sans intermédiaire, chaque invocation
+ouvrirait sa propre connexion PostgreSQL et Supabase atteindrait sa limite en quelques
+secondes de trafic. Hyperdrive tient ce pool côté Cloudflare, et c'est le seul chemin vers
+PostgreSQL que Cloudflare documente depuis un Worker.
 
-Le seed crée une association de démonstration : ne le jouez pas en production. Créez votre
-association réelle via `/inscription`, puis désactivez l'inscription publique si le service
-n'est pas ouvert à tous.
+Créez-le **avec la chaîne directe** (port 5432, pas le pooler — Hyperdrive fait lui-même le
+pooling, les empiler dessert) :
+
+```bash
+npx wrangler hyperdrive create germa-db --connection-string="postgres://…:5432/postgres"
+```
+
+Reportez l'identifiant renvoyé dans `wrangler.jsonc`, à la place de
+`REMPLACER_PAR_ID_HYPERDRIVE`.
+
+### 4. Secrets du Worker
+
+```bash
+npx wrangler secret put DATABASE_URL
+```
+
+Puis, **si vous voulez que la réinitialisation de mot de passe fonctionne** :
+
+```bash
+npx wrangler secret put RESEND_API_KEY
+```
+
+et, dans la section `vars` de `wrangler.jsonc`, `EMAIL_PROVIDER="resend"` avec un
+`EMAIL_FROM` appartenant à un domaine vérifié chez le prestataire.
+
+Sans cela le transport reste `console` : les messages sont **écrits dans les journaux du
+Worker et personne ne les reçoit**. La récupération par le bureau (Réglages › Accès à
+l'application) continue de fonctionner, elle ne dépend d'aucun prestataire — mais le lien
+« mot de passe oublié » ne mènera nulle part.
+
+### 5. Construire et déployer
+
+```bash
+npm run cf:deploy
+```
+
+Pour éprouver la construction Workers en local avant de pousser :
+
+```bash
+npm run cf:preview
+```
+
+> **Sous Windows**, la construction échoue avec `EPERM: operation not permitted, symlink`
+> tant que le **mode développeur** n'est pas activé (*Paramètres › Confidentialité et
+> sécurité › Espace développeurs*). Sans lui, seul un terminal administrateur — ou une
+> construction sur Linux, en intégration continue — aboutit.
+
+### 6. Premier compte
+
+Créez votre compte via `/inscription`, puis votre association via `/associations/nouvelle`.
+Fermez ensuite l'inscription publique si le service n'est pas ouvert à tous.
+
+### Ce qui reste à vérifier en conditions réelles
+
+Trois défauts propres à Workers ont été trouvés et corrigés en faisant tourner le Worker :
+création paresseuse du client Prisma, moteur WebAssembly matérialisé à l'installation
+(`scripts/wasm-workerd.mjs`, branché sur `postinstall`), et **un client par requête** — un
+client mis en cache détient une socket, et le runtime refuse qu'un objet d'entrée-sortie créé
+pendant une requête serve à une autre.
+
+Reste un symptôme non élucidé : sous `wrangler dev`, les pages authentifiées qui enchaînent
+plusieurs requêtes échouent sur `Connection terminated unexpectedly`. Or `wrangler dev`
+**émule** Hyperdrive au lieu de l'exécuter ; impossible de dire si le défaut est celui de
+l'émulateur ou du code. C'est la première chose à observer sur le vrai déploiement.
 
 ## E-mails
 
-Aucune dépendance : l'API REST du prestataire est appelée avec `fetch` (`src/lib/email/`).
+Aucune dépendance : l'API REST du prestataire est appelée avec `fetch` (`src/core/email/`).
 Changer de fournisseur revient à réécrire une seule fonction.
 
 Sans `EMAIL_PROVIDER`, **rien n'est envoyé** : chaque message est écrit dans le terminal du
@@ -248,7 +359,7 @@ des feuilles de présence pour une soirée qui n'aura pas lieu.
 
 Restent en **lecture seule** : saisie libre d'écritures comptables, convocations aux
 assemblées et vote en ligne. Elles s'ajoutent en Server Actions derrière
-`requirePermission()`, sur le modèle de `src/app/[org]/evenements/actions.ts`.
+`requirePermission()`, sur le modèle de `src/modules/evenements/actions.ts`.
 
 ## Identité visuelle
 

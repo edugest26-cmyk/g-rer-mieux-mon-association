@@ -1,0 +1,132 @@
+// ─────────────────────────────────────────────────────────────
+// PACK ENTRAIDE
+// ─────────────────────────────────────────────────────────────
+//
+// Pour une grande part des associations de ressortissants, l'entraide est
+// la raison d'être du groupe, pas un service annexe : on cotise toute
+// l'année pour que la caisse réponde présent le jour d'un deuil.
+//
+// La mécanique réelle comporte deux flux, et les confondre serait une
+// erreur de modélisation :
+//
+//   1. l'association VERSE une aide au membre concerné, selon un barème
+//      voté en assemblée ;
+//   2. souvent, elle LÈVE en même temps une contribution exceptionnelle
+//      auprès de tous les autres membres.
+//
+// Un décès peut donc produire une sortie de caisse et cinquante entrées.
+
+/// Barème voté : ce que l'association verse selon la nature de
+/// l'événement et le lien de parenté.
+model BaremeEntraide {
+  id            String @id @default(cuid())
+  associationId String
+
+  /// DECES, MARIAGE, NAISSANCE, BAPTEME, MALADIE, ACCIDENT, SINISTRE,
+  /// VOYAGE, PELERINAGE, DIPLOME, AUTRE
+  evenement String
+
+  /// Lien de parenté avec le membre, quand le barème en dépend — l'aide
+  /// pour le décès d'un parent diffère de celle pour un cousin.
+  /// MEMBRE, CONJOINT, ENFANT, PERE, MERE, FRATRIE, AUTRE_PARENT, SANS_OBJET
+  lienParente String @default("SANS_OBJET")
+
+  libelle String?
+  /// Montant versé au membre.
+  montantAide BigInt @default(0)
+
+  /// Contribution exceptionnelle demandée à chaque autre membre lorsque
+  /// l'événement survient. Zéro si l'association puise seulement en caisse.
+  contributionParMembre BigInt @default(0)
+
+  /// Délai d'attente après l'adhésion avant de pouvoir en bénéficier,
+  /// en mois. Protège la caisse contre une adhésion opportuniste ;
+  /// pratique fréquente et prévue par les règlements intérieurs.
+  carenceMois Int @default(0)
+
+  actif      Boolean   @default(true)
+  archiveLe  DateTime?
+  creeLe     DateTime  @default(now())
+  modifieLe  DateTime  @updatedAt
+
+  association Association       @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  evenements  EvenementEntraide[]
+
+  @@unique([associationId, evenement, lienParente])
+  @@index([associationId, actif])
+}
+
+/// Un événement survenu dans la vie d'un membre, déclaré à l'association.
+model EvenementEntraide {
+  id            String  @id @default(cuid())
+  associationId String
+  membreId      String
+  baremeId      String?
+
+  evenement   String
+  lienParente String  @default("SANS_OBJET")
+  /// Nom de la personne concernée, quand ce n'est pas le membre lui-même.
+  concerne    String?
+  description String?
+
+  survenuLe  DateTime
+  declareLe  DateTime @default(now())
+
+  /// DECLARE, VALIDE, VERSE, REFUSE
+  ///
+  /// La validation est un vrai passage : le bureau vérifie l'ancienneté du
+  /// membre, sa régularité de cotisation, et la réalité de l'événement.
+  statut String @default("DECLARE")
+
+  /// Montant réellement retenu, qui peut s'écarter du barème sur décision
+  /// du bureau — le barème est une référence, pas un automatisme.
+  montantAide BigInt @default(0)
+  montantVerse BigInt @default(0)
+
+  motifRefus String?
+  valideLe   DateTime?
+  valideParId String?
+
+  /// Contribution exceptionnelle appelée auprès des autres membres.
+  contributionAppelee BigInt @default(0)
+
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association   Association     @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  membre        Membre          @relation(fields: [membreId], references: [id], onDelete: Cascade)
+  bareme        BaremeEntraide? @relation(fields: [baremeId], references: [id], onDelete: SetNull)
+  contributions ContributionEntraide[]
+
+  @@index([associationId, statut])
+  @@index([associationId, survenuLe])
+  @@index([membreId])
+}
+
+/// Ce que chaque membre doit au titre d'un événement d'entraide.
+///
+/// Distinct d'une cotisation ordinaire : elle est exceptionnelle, liée à un
+/// événement précis, et son suivi doit rester lisible pour tous — c'est ce
+/// qui entretient la confiance dans le groupe.
+model ContributionEntraide {
+  id            String @id @default(cuid())
+  associationId String
+  evenementId   String
+  membreId      String
+
+  montant BigInt
+  regle   BigInt @default(0)
+  /// A_REGLER, PARTIEL, REGLE, EXONERE, ANNULE
+  statut  String @default("A_REGLER")
+
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association Association       @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  evenement   EvenementEntraide @relation(fields: [evenementId], references: [id], onDelete: Cascade)
+  membre      Membre            @relation(fields: [membreId], references: [id], onDelete: Cascade)
+
+  @@unique([evenementId, membreId])
+  @@index([associationId, statut])
+  @@index([membreId])
+}

@@ -1,0 +1,361 @@
+// GERMA — Gérer Mieux Mon Association
+// Socle : association, comptes, rôles, packs métier, journal.
+//
+// ─────────────────────────────────────────────────────────────
+// CONVENTIONS TRANSVERSES
+// ─────────────────────────────────────────────────────────────
+//
+// MONNAIE — tous les montants sont des `BigInt`, exprimés dans l'unité
+// mineure de la devise de l'association.
+//
+//   Le franc guinéen n'a pas de subdivision usuelle : `decimales = 0`, et
+//   50 000 GNF se stocke 50000. Une association de la diaspora en euros
+//   met `decimales = 2`, et 120,50 € se stocke 12050.
+//
+//   Pourquoi `BigInt` et non `Int` : un entier 32 bits plafonne à
+//   2 147 483 647, soit environ 2,1 milliards GNF. Un budget d'ONG dépasse
+//   couramment ce seuil. Le débordement serait silencieux et n'apparaîtrait
+//   qu'en production, sur les plus grosses structures — exactement celles
+//   qui ont le plus à perdre.
+//
+//   Jamais de flottant : additionner trois cents cotisations en `Float`
+//   produit des écarts au franc près, indéfendables devant une assemblée.
+//
+// ISOLATION — chaque modèle métier porte `associationId`, et tout index ou
+// contrainte d'unicité commence par cette colonne.
+//
+// STATUTS — des `String` plutôt que des `enum` : les valeurs admises et
+// leurs libellés vivent dans le code, ce qui permet d'en ajouter une sans
+// migration. Les valeurs possibles sont listées en commentaire.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../../src/generated/prisma"
+}
+
+/// Second client, destiné à Cloudflare Workers.
+///
+/// Le client par défaut charge son compilateur de requêtes WebAssembly
+/// depuis une chaîne base64, en le compilant à l'exécution. Workers
+/// l'interdit — « Wasm code generation disallowed by embedder ». La cible
+///  importe le module à la place, ce que le runtime accepte parce
+/// que le module est enregistré à l'avance.
+///
+/// Les deux clients coexistent : le seed et les scripts tournent sous Node,
+/// l'application est empaquetée pour Workers.
+generator clientWorkerd {
+  provider     = "prisma-client"
+  output       = "../../src/generated/prisma-workerd"
+  runtime      = "workerd"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────────────────────
+// ASSOCIATION
+// ─────────────────────────────────────────────────────────────
+
+model Association {
+  id   String @id @default(cuid())
+  slug String @unique
+  nom  String
+
+  // Dénomination officielle telle qu'elle figure sur le récépissé.
+  denomination String?
+
+  /// Nature de la structure. Détermine les packs proposés à la création,
+  /// jamais ce qu'elle peut activer ensuite : une association de
+  /// ressortissants qui monte une tontine ne change pas de nature.
+  ///
+  /// RESSORTISSANTS, TONTINE, COOPERATIVE, ONG, SPORTIVE, CULTURELLE,
+  /// PARENTS_ELEVES, RELIGIEUSE, FEMMES, JEUNES, SYNDICAT, AUTRE
+  nature String @default("RESSORTISSANTS")
+
+  /// Packs métier activés, en JSON : ["entraide","tontine"].
+  /// Le noyau ne sait pas ce qu'ils contiennent — voir le registre de packs.
+  packs String @default("[]")
+
+  // ── Devise ────────────────────────────────────────────────
+  /// Code ISO 4217 : GNF, EUR, USD, XOF…
+  devise String @default("GNF")
+  /// Nombre de décimales de la devise. GNF : 0. EUR : 2.
+  /// Sert à afficher et à saisir ; le stockage reste en unité mineure.
+  deviseDecimales Int @default(0)
+
+  // ── Contact ───────────────────────────────────────────────
+  email     String?
+  telephone String?
+  /// Second numéro : en Guinée, beaucoup de responsables ont une ligne
+  /// par opérateur, et le numéro Orange Money n'est pas toujours le principal.
+  telephone2 String?
+  siteWeb    String?
+
+  // ── Implantation ──────────────────────────────────────────
+  /// Découpage administratif guinéen : quartier ou secteur, commune,
+  /// préfecture, région. Laissé en texte libre pour rester utilisable
+  /// hors de Guinée, notamment par les associations de la diaspora.
+  adresse    String?
+  quartier   String?
+  commune    String?
+  prefecture String?
+  region     String?
+  pays       String  @default("GN")
+
+  // ── Existence légale ──────────────────────────────────────
+  /// Numéro de récépissé de déclaration délivré par l'administration.
+  /// Facultatif : beaucoup d'associations fonctionnent avant d'être
+  /// formellement déclarées, et l'outil ne doit pas les exclure.
+  numeroRecepisse String?
+  dateRecepisse   DateTime?
+  numeroAgrement  String?
+  nif             String?
+
+  logoUrl String?
+  langue  String @default("fr")
+  fuseau  String @default("Africa/Conakry")
+
+  // ── Exercice ──────────────────────────────────────────────
+  exerciceMoisDebut Int @default(1)
+  exerciceJourDebut Int @default(1)
+
+  /// COMPTABILITE : "CAISSE" (livre de recettes-dépenses) ou "SYSCOHADA"
+  /// (partie double, plan OHADA). Le choix est fait à la création et peut
+  /// évoluer : passer de caisse à SYSCOHADA n'efface rien.
+  niveauComptable String @default("CAISSE")
+
+  /// Rubriques activées, en JSON.
+  rubriques String @default("{}")
+  reglages  String @default("{}")
+
+  archiveeLe DateTime?
+  creeeLe    DateTime  @default(now())
+  modifieeLe DateTime  @updatedAt
+
+  // ── Socle ──
+  adhesions   Adhesion[]
+  invitations Invitation[]
+  abonnement  Abonnement?
+  journal     JournalEntree[]
+
+  // ── Membres et cotisations ──
+  membres    Membre[]
+  categories CategorieMembre[]
+  baremes    Bareme[]
+  appels     AppelCotisation[]
+  amendes    Amende[]
+
+  // ── Caisse et comptabilité ──
+  caisses          Caisse[]
+  mouvements       MouvementCaisse[]
+  reglements       Reglement[]
+  exercices        Exercice[]
+  comptesComptables CompteComptable[]
+  ecritures        Ecriture[]
+  budgets          Budget[]
+
+  // ── Vie associative ──
+  reunions  Reunion[]
+  mandats   Mandat[]
+  dossiers  DossierDocument[]
+  documents Document[]
+
+  // ── Packs métier ──
+  //
+  // Prisma exige que toute relation soit déclarée des deux côtés : le socle
+  // porte donc ces listes, alors qu'il ignore tout de ce que les packs
+  // contiennent. Le couplage est purement déclaratif — aucun code du noyau
+  // ne les lit.
+  baremesEntraide      BaremeEntraide[]
+  evenementsEntraide   EvenementEntraide[]
+  contributionsEntraide ContributionEntraide[]
+  tontines             Tontine[]
+
+  @@index([archiveeLe])
+  @@index([nature])
+}
+
+// ─────────────────────────────────────────────────────────────
+// COMPTES ET ACCÈS
+// ─────────────────────────────────────────────────────────────
+
+/// Identité globale : un même compte peut administrer plusieurs
+/// associations — c'est fréquent, un secrétaire actif l'est souvent
+/// dans plusieurs structures de son quartier.
+model Compte {
+  id String @id @default(cuid())
+
+  /// Identifiant de connexion. En Guinée le **téléphone** est l'identifiant
+  /// naturel : beaucoup de responsables n'ont pas d'adresse e-mail, mais
+  /// tous ont un numéro. L'un ou l'autre suffit, d'où deux uniques
+  /// facultatifs plutôt qu'un seul obligatoire.
+  telephone String? @unique
+  email     String? @unique
+
+  motDePasseHash String?
+  emailVerifieLe DateTime?
+  telephoneVerifieLe DateTime?
+
+  prenom   String
+  nom      String
+  photoUrl String?
+  langue   String  @default("fr")
+
+  estSuperAdmin Boolean @default(false)
+
+  derniereConnexionLe DateTime?
+  desactiveLe         DateTime?
+  creeLe              DateTime  @default(now())
+  modifieLe           DateTime  @updatedAt
+
+  adhesions        Adhesion[]
+  sessions         Session[]
+  journal          JournalEntree[]
+  fichesMembre     Membre[]
+  reinitialisations JetonReinitialisation[]
+  invitationsEnvoyees Invitation[] @relation("InvitationAuteur")
+}
+
+/// Sessions opaques : le cookie ne porte qu'un secret aléatoire, dont seul
+/// le SHA-256 est conservé. Une fuite de la base ne permet donc pas de
+/// rejouer une session, et une session se révoque immédiatement.
+model Session {
+  id         String    @id @default(cuid())
+  compteId   String
+  jetonHash  String    @unique
+  adresseIp  String?
+  navigateur String?
+  expireLe   DateTime
+  revoqueeLe DateTime?
+  vueLe      DateTime  @default(now())
+  creeLe     DateTime  @default(now())
+
+  compte Compte @relation(fields: [compteId], references: [id], onDelete: Cascade)
+
+  @@index([compteId])
+  @@index([expireLe])
+}
+
+model JetonReinitialisation {
+  id        String    @id @default(cuid())
+  compteId  String
+  jetonHash String    @unique
+  expireLe  DateTime
+  utiliseLe DateTime?
+  creeLe    DateTime  @default(now())
+
+  compte Compte @relation(fields: [compteId], references: [id], onDelete: Cascade)
+
+  @@index([compteId])
+}
+
+/// Rattachement d'un compte à une association, avec son rôle.
+model Adhesion {
+  id            String @id @default(cuid())
+  compteId      String
+  associationId String
+
+  /// PRESIDENT, SECRETAIRE, TRESORIER, COMMISSAIRE, RESPONSABLE, MEMBRE, LECTEUR
+  ///
+  /// Les rôles portent les noms du bureau associatif plutôt que des noms
+  /// informatiques : un trésorier se reconnaît dans « trésorier », pas
+  /// dans « éditeur ».
+  role String @default("MEMBRE")
+
+  /// Ajustements individuels, en JSON : {"accorde":["caisse.ecrire"],"retire":[]}
+  permissions String @default("{}")
+
+  fonction  String?
+  parDefaut Boolean   @default(false)
+  entreLe   DateTime  @default(now())
+  sortiLe   DateTime?
+
+  compte      Compte      @relation(fields: [compteId], references: [id], onDelete: Cascade)
+  association Association @relation(fields: [associationId], references: [id], onDelete: Cascade)
+
+  @@unique([compteId, associationId])
+  @@index([associationId, role])
+}
+
+model Invitation {
+  id            String @id @default(cuid())
+  associationId String
+
+  /// L'invitation part par SMS ou par courriel selon ce qui est renseigné.
+  telephone String?
+  email     String?
+
+  role       String  @default("MEMBRE")
+  jetonHash  String  @unique
+  auteurId   String?
+
+  expireLe   DateTime
+  accepteeLe DateTime?
+  revoqueeLe DateTime?
+  creeeLe    DateTime  @default(now())
+
+  association Association @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  auteur      Compte?     @relation("InvitationAuteur", fields: [auteurId], references: [id], onDelete: SetNull)
+
+  @@index([associationId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// ABONNEMENT AU SERVICE
+// ─────────────────────────────────────────────────────────────
+
+model Abonnement {
+  id            String @id @default(cuid())
+  associationId String @unique
+
+  /// GRATUIT, ESSENTIEL, PRO
+  formule String @default("GRATUIT")
+  /// ESSAI, ACTIF, IMPAYE, RESILIE
+  statut  String @default("ESSAI")
+
+  plafondMembres Int @default(100)
+
+  finEssaiLe    DateTime?
+  debutPeriode  DateTime?
+  finPeriode    DateTime?
+  resilieLe     DateTime?
+
+  /// Référence chez le prestataire de paiement (mobile money ou carte).
+  referenceExterne String?
+
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  association Association @relation(fields: [associationId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────────────────────
+// JOURNAL D'ACTIVITÉ
+// ─────────────────────────────────────────────────────────────
+
+/// Qui a fait quoi, quand. Dans une association, la confiance envers le
+/// trésorier repose sur la traçabilité : ce journal existe autant pour le
+/// protéger que pour contrôler.
+model JournalEntree {
+  id            String  @id @default(cuid())
+  associationId String?
+  compteId      String?
+
+  action     String
+  objetType  String
+  objetId    String?
+  /// Différentiel sérialisé : {"champ":{"de":…,"vers":…}}
+  changements String @default("{}")
+  adresseIp  String?
+  navigateur String?
+
+  creeLe DateTime @default(now())
+
+  association Association? @relation(fields: [associationId], references: [id], onDelete: Cascade)
+  compte      Compte?      @relation(fields: [compteId], references: [id], onDelete: SetNull)
+
+  @@index([associationId, creeLe])
+  @@index([associationId, objetType, objetId])
+}

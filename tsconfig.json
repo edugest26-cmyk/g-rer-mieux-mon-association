@@ -1,6 +1,8 @@
 {
   "compilerOptions": {
-    "target": "ES2017",
+    // ES2020 au minimum : les montants sont des `bigint`, et leurs littéraux
+    // (`50000n`) ne sont pas reconnus en dessous.
+    "target": "ES2020",
     "lib": ["dom", "dom.iterable", "esnext"],
     "allowJs": true,
     "skipLibCheck": true,
@@ -19,6 +21,8 @@
       }
     ],
     "paths": {
+      "@core/*": ["./src/core/*"],
+      "@modules/*": ["./src/modules/*"],
       "@/*": ["./src/*"]
     }
   },

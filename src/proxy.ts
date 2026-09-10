@@ -5,51 +5,51 @@ import type { NextRequest } from 'next/server'
  * Proxy (ex-Middleware, renommé dans Next.js 16).
  *
  * Il ne fait qu'un contrôle *optimiste* : présence du cookie de session, pour
- * éviter d'afficher un squelette d'application à un visiteur non connecté.
- * La véritable autorisation — session valide, appartenance à l'association,
- * permissions — est faite dans la DAL (`src/lib/auth/dal.ts`), au plus près
- * des données. Le proxy ne touche jamais la base : il s'exécute sur chaque
- * requête et doit rester quasi instantané.
+ * éviter d'afficher une coque d'application à un visiteur non connecté. La
+ * véritable autorisation — session valide, appartenance à l'association,
+ * permissions — est faite dans la DAL, au plus près des données.
+ *
+ * Il ne redirige délibérément pas un porteur de cookie hors de la page de
+ * connexion : ne sachant pas si ce cookie est encore valide, il provoquerait
+ * une boucle infinie avec la DAL dès qu'une session expire.
  */
 
-const SESSION_COOKIE = 'germa_session'
+const COOKIE_SESSION = 'germa_session'
 
-/** Routes accessibles sans être connecté. */
-const PUBLIC_PATHS = [
+/**
+ * Pages accessibles sans cookie de session.
+ *
+ * Les trois écrans d'accès en font nécessairement partie : quelqu'un qui a
+ * perdu son mot de passe n'a, par définition, pas de session — l'envoyer se
+ * connecter pour pouvoir le réinitialiser serait un cercle fermé.
+ *
+ * `/reinitialiser` porte son jeton en paramètre d'URL ; le proxy ne regarde
+ * que le chemin, et c'est l'action serveur qui juge de la validité.
+ */
+const PUBLIQUES = [
   '/',
   '/connexion',
   '/inscription',
   '/mot-de-passe-oublie',
-  // Atteinte depuis un lien e-mail : l'utilisateur n'est par définition pas connecté.
   '/reinitialiser',
 ]
 
-function isPublic(pathname: string): boolean {
-  if (PUBLIC_PATHS.includes(pathname)) return true
-  // Pages publiques d'une association : billetterie et formulaire d'adhésion
-  return pathname.startsWith('/public/')
+function estPublique(chemin: string): boolean {
+  if (PUBLIQUES.includes(chemin)) return true
+  // Pages ouvertes d'une association : adhésion en ligne, reçus partagés.
+  return chemin.startsWith('/public/')
 }
 
-export function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl
-  const hasSession = Boolean(request.cookies.get(SESSION_COOKIE)?.value)
+export function proxy(requete: NextRequest) {
+  const { pathname } = requete.nextUrl
 
-  if (!hasSession && !isPublic(pathname)) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/connexion'
-    // Mémorise la page demandée pour y revenir après connexion
-    url.searchParams.set('suite', pathname)
-    return NextResponse.redirect(url)
-  }
+  if (estPublique(pathname)) return NextResponse.next()
+  if (requete.cookies.get(COOKIE_SESSION)?.value) return NextResponse.next()
 
-  // Le proxy ne renvoie délibérément PAS un visiteur porteur d'un cookie hors
-  // de /connexion : il ne sait pas si ce cookie est encore valide. Un cookie
-  // expiré ou révoqué provoquerait alors une boucle infinie — le proxy
-  // renvoyant vers /associations, que la DAL renverrait aussitôt vers
-  // /connexion. Cette redirection est faite par la page de connexion
-  // elle-même, qui, elle, vérifie vraiment la session.
-
-  return NextResponse.next()
+  const url = requete.nextUrl.clone()
+  url.pathname = '/connexion'
+  url.searchParams.set('suite', pathname)
+  return NextResponse.redirect(url)
 }
 
 export const config = {
