@@ -6,6 +6,7 @@ import { PERIODICITES, PERIODICITE_LIBELLES, type Periodicite } from '@core/enum
 import type { EtatFormulaire } from '@core/formulaire'
 import { BoutonEnvoi } from '@core/ui/bouton-envoi'
 import { Alerte, Champ, Saisie, Selection, ZoneTexte } from '@core/ui/composants'
+import { SaisieMontant } from '@core/ui/saisie-montant'
 import { archiverBareme, classerAppel, creerBareme, emettreAppels } from '@modules/cotisations/actions'
 
 /**
@@ -114,7 +115,7 @@ export function FormulaireBareme({
         </Champ>
 
         <Champ label="Montant" erreur={etat?.champs?.montant}>
-          <Saisie name="montant" inputMode="numeric" required />
+          <SaisieMontant etat={etat} name="montant" required />
         </Champ>
 
         <Champ label="Périodicité">

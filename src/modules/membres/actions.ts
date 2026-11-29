@@ -9,7 +9,7 @@ import { exigerPermission } from '@core/auth/dal'
 import { db } from '@core/db'
 import { MOYENS, TYPES_MEMBRE } from '@core/enums'
 import { formatMontant, lireMontant, normaliseTelephone } from '@core/format'
-import { erreursDeChamp, type EtatFormulaire } from '@core/formulaire'
+import { erreursDeChamp, montantRefuse, type EtatFormulaire } from '@core/formulaire'
 import { imputer } from '@modules/cotisations/imputation'
 import { numeroSuivant } from '@modules/membres/numerotation'
 import { estPhotoValide } from '@modules/membres/photo'
@@ -534,9 +534,7 @@ export async function encaisserMembre(
   if (!lu.success) return erreursDeChamp(lu.error)
 
   const montant = lireMontant(lu.data.montant, association.devise)
-  if (montant === null || montant <= 0n) {
-    return { erreur: 'Montant invalide.', champs: { montant: 'Saisissez un montant.' } }
-  }
+  if (montant === null || montant <= 0n) return montantRefuse('montant', association.devise)
 
   const [membre, caisse] = await Promise.all([
     db.membre.findFirst({

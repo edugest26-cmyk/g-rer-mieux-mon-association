@@ -40,25 +40,79 @@ export function formatNombre(montant: bigint, devise: Devise, locale = 'fr-FR'):
 }
 
 /**
+ * Ce qu'on écrit à côté d'un montant, devise par devise — y compris ce que
+ * produit `formatMontant`, pour qu'un montant recopié reste lisible.
+ * Les écritures longues d'abord : « F CFA » avant « CFA ».
+ */
+const ECRITURES_DEVISE: Record<string, readonly string[]> = {
+  GNF: ['GNF', 'FG'],
+  XOF: ['F CFA', 'FCFA', 'XOF', 'CFA'],
+  EUR: ['EUR', '€'],
+  USD: ['$US', 'USD', '$'],
+}
+
+/**
+ * Un montant sans signe ni devise :
+ *  - l'entier, d'un bloc (`50000`) ou par milliers réguliers (`50 000`,
+ *    `50.000`, `1,500,000`) avec un seul et même séparateur ;
+ *  - puis, éventuellement, une ou deux décimales.
+ */
+const FORME_MONTANT =
+  /^(?<entier>\d+|[1-9]\d{0,2}(?<millier>[ .,])\d{3}(?:\k<millier>\d{3})*)(?:(?<virgule>[.,])(?<centimes>\d{1,2}))?$/
+
+/** Plus grand montant accepté, en unité mineure : quinze chiffres. */
+const MONTANT_MAXIMAL = 999999999999999n
+
+/**
  * Lit une saisie utilisateur et la convertit en unité mineure.
  *
- * Accepte les espaces de milliers, la virgule comme la point décimal, et
- * les espaces insécables que produisent les claviers de téléphone.
- * Renvoie `null` si la saisie n'est pas un montant.
+ * Ne devine jamais : une saisie qui n'a pas exactement la forme d'un montant
+ * renvoie `null`, et c'est à l'utilisateur de la corriger. Retirer en silence
+ * ce qui gêne ferait de « 50.000 » cinquante francs, et de « 5o000 » cinq
+ * mille — des erreurs qu'on ne découvre qu'en comptant la caisse.
  */
 export function lireMontant(saisie: string, devise: Devise): bigint | null {
-  const normalise = saisie
-    .replace(/[\s  ]/g, '')
-    .replace(',', '.')
-    .replace(/[^\d.-]/g, '')
+  // `\s` couvre aussi les espaces insécables, fines (U+202F) comprises.
+  let texte = saisie.replace(/\s+/g, ' ').trim()
 
-  if (normalise === '' || normalise === '-' || normalise === '.') return null
+  // La devise de l'association, et elle seule : « 50 € » saisi dans une
+  // caisse en francs guinéens est une erreur, pas un 50 GNF.
+  for (const ecriture of ECRITURES_DEVISE[devise.code] ?? [devise.code]) {
+    const majuscules = texte.toUpperCase()
+    if (majuscules.endsWith(ecriture)) {
+      texte = texte.slice(0, -ecriture.length).trim()
+      break
+    }
+    if (majuscules.startsWith(ecriture)) {
+      texte = texte.slice(ecriture.length).trim()
+      break
+    }
+  }
 
-  const valeur = Number(normalise)
-  if (!Number.isFinite(valeur)) return null
+  const negatif = texte.startsWith('-')
+  if (negatif) texte = texte.slice(1).trim()
 
-  // `Math.round` avant `BigInt` : convertir un flottant non entier lèverait.
-  return BigInt(Math.round(valeur * 10 ** devise.decimales))
+  const groupes = FORME_MONTANT.exec(texte)?.groups
+  if (!groupes) return null
+  const { entier, millier, virgule, centimes = '' } = groupes
+
+  // Le franc guinéen n'a pas de centimes : « 50.00 » est plus sûrement un
+  // « 50.000 » auquel il manque un zéro que cinquante francs.
+  if (centimes.length > devise.decimales) return null
+
+  // Le même signe ne peut pas séparer les milliers et les décimales.
+  if (virgule !== undefined && virgule === millier) return null
+
+  // « 1,500 » en euros : un euro et demi, ou mille cinq cents ? On ne tranche
+  // pas à la place de celui qui saisit.
+  const uneSeuleVirgule = millier === ',' && entier.indexOf(',') === entier.lastIndexOf(',')
+  if (devise.decimales > 0 && virgule === undefined && uneSeuleVirgule) return null
+
+  // Assemblé chiffre à chiffre : aucun calcul en virgule flottante.
+  const montant = BigInt(entier.replace(/[ .,]/g, '') + centimes.padEnd(devise.decimales, '0'))
+  if (montant > MONTANT_MAXIMAL) return null
+
+  return negatif ? -montant : montant
 }
 
 // ── Dates ────────────────────────────────────────────────────

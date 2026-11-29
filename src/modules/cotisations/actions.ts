@@ -8,7 +8,7 @@ import { exigerPermission } from '@core/auth/dal'
 import { db } from '@core/db'
 import { PERIODICITES } from '@core/enums'
 import { formatMontant, lireMontant } from '@core/format'
-import { erreursDeChamp, type EtatFormulaire } from '@core/formulaire'
+import { erreursDeChamp, montantRefuse, type EtatFormulaire } from '@core/formulaire'
 import { bornesDuMois, libellePeriode } from '@modules/cotisations/periodes'
 import { STATUTS_ACTIFS } from '@modules/membres/situation'
 
@@ -267,9 +267,7 @@ export async function creerBareme(
   if (!lu.success) return erreursDeChamp(lu.error)
 
   const montant = lireMontant(lu.data.montant, association.devise)
-  if (montant === null || montant < 0n) {
-    return { erreur: 'Montant invalide.', champs: { montant: 'Saisissez un montant.' } }
-  }
+  if (montant === null || montant < 0n) return montantRefuse('montant', association.devise)
 
   if (lu.data.categorieId) {
     const categorie = await db.categorieMembre.findFirst({

@@ -8,7 +8,7 @@ import { exigerPermission } from '@core/auth/dal'
 import { db } from '@core/db'
 import { SENS, TYPES_CAISSE } from '@core/enums'
 import { formatMontant, lireJour, lireMontant, normaliseTelephone } from '@core/format'
-import { erreursDeChamp, type EtatFormulaire } from '@core/formulaire'
+import { erreursDeChamp, montantRefuse, type EtatFormulaire } from '@core/formulaire'
 import { soldeDeCaisse } from '@modules/caisse/soldes'
 
 /**
@@ -74,9 +74,7 @@ export async function enregistrerMouvement(
   if (!lu.success) return erreursDeChamp(lu.error)
 
   const montant = lireMontant(lu.data.montant, association.devise)
-  if (montant === null || montant <= 0n) {
-    return { erreur: 'Montant invalide.', champs: { montant: 'Saisissez un montant.' } }
-  }
+  if (montant === null || montant <= 0n) return montantRefuse('montant', association.devise)
 
   const date = lireJour(lu.data.date)
   if (!date) return { erreur: 'Date invalide.', champs: { date: 'Date invalide.' } }
@@ -240,12 +238,12 @@ export async function transfererEntreCaisses(
   }
 
   const montant = lireMontant(lu.data.montant, association.devise)
-  if (montant === null || montant <= 0n) {
-    return { erreur: 'Montant invalide.', champs: { montant: 'Saisissez un montant.' } }
-  }
+  if (montant === null || montant <= 0n) return montantRefuse('montant', association.devise)
 
-  const frais = lu.data.frais ? (lireMontant(lu.data.frais, association.devise) ?? 0n) : 0n
-  if (frais < 0n) return { erreur: 'Frais invalides.', champs: { frais: 'Montant invalide.' } }
+  // Frais laissés vides : il n'y en a pas. Frais illisibles : on les refuse,
+  // car les compter pour zéro fausserait le solde sans prévenir.
+  const frais = lu.data.frais ? lireMontant(lu.data.frais, association.devise) : 0n
+  if (frais === null || frais < 0n) return montantRefuse('frais', association.devise)
 
   const [source, destination] = await Promise.all([
     db.caisse.findFirst({
@@ -377,11 +375,9 @@ export async function creerCaisse(
   if (!lu.success) return erreursDeChamp(lu.error)
 
   const soldeInitial =
-    lu.data.soldeInitial === ''
-      ? 0n
-      : (lireMontant(lu.data.soldeInitial, association.devise) ?? null)
+    lu.data.soldeInitial === '' ? 0n : lireMontant(lu.data.soldeInitial, association.devise)
   if (soldeInitial === null || soldeInitial < 0n) {
-    return { erreur: 'Solde de départ invalide.', champs: { soldeInitial: 'Montant invalide.' } }
+    return montantRefuse('soldeInitial', association.devise)
   }
 
   if (lu.data.detenteurId) {

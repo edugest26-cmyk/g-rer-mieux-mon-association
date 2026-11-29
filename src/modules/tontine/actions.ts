@@ -9,7 +9,7 @@ import { exigerPermission } from '@core/auth/dal'
 import { db } from '@core/db'
 import { MODES_ATTRIBUTION, PERIODICITES_TONTINE } from '@core/enums'
 import { formatMontant, lireJour, lireMontant, nomMembre } from '@core/format'
-import { erreursDeChamp, type EtatFormulaire } from '@core/formulaire'
+import { erreursDeChamp, montantRefuse, type EtatFormulaire } from '@core/formulaire'
 
 /**
  * La tontine.
@@ -78,12 +78,12 @@ export async function creerTontine(
 
   const mise = lireMontant(lu.data.mise, association.devise)
   if (mise === null || mise <= 0n) {
-    return { erreur: 'Mise invalide.', champs: { mise: 'Saisissez un montant.' } }
+    return montantRefuse('mise', association.devise)
   }
 
   const penalite = lireMontant(lu.data.penaliteRetard || '0', association.devise)
   if (penalite === null || penalite < 0n) {
-    return { erreur: 'Pénalité invalide.', champs: { penaliteRetard: 'Montant invalide.' } }
+    return montantRefuse('penaliteRetard', association.devise)
   }
 
   const debutLe = lireJour(lu.data.debutLe)
@@ -373,9 +373,7 @@ export async function enregistrerMise(
 
   const du = tour.tontine.mise * BigInt(participant.parts)
   const montant = saisie === '' ? du : lireMontant(saisie, association.devise)
-  if (montant === null || montant <= 0n) {
-    return { erreur: 'Montant invalide.', champs: { montant: 'Saisissez un montant.' } }
-  }
+  if (montant === null || montant <= 0n) return montantRefuse('montant', association.devise)
 
   const existante = await db.miseTontine.findUnique({
     where: { tourId_participantId: { tourId, participantId } },

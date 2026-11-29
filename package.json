@@ -11,6 +11,7 @@
     "start": "next start",
     "lint": "eslint src prisma",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"src/**/*.test.ts\"",
     "db:dev": "prisma dev --detach --name germa",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",

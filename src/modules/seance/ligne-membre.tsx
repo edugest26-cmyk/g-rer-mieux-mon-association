@@ -4,7 +4,8 @@ import { useActionState } from 'react'
 import { useFormStatus } from 'react-dom'
 
 import { BoutonEnvoi } from '@core/ui/bouton-envoi'
-import { Alerte, Champ, Saisie, Selection, cn } from '@core/ui/composants'
+import { Alerte, Champ, Selection, cn } from '@core/ui/composants'
+import { SaisieMontant } from '@core/ui/saisie-montant'
 import { ChampsReglement } from '@modules/caisse/champs-reglement'
 import type { EtatFormulaire } from '@core/formulaire'
 import { encaisser, pointer } from '@modules/seance/actions'
@@ -242,9 +243,9 @@ function FormulaireEncaissement({
         >
           {/* Pré-rempli avec le dû total : le cas courant est de tout solder,
               et le trésorier n'a alors qu'à valider. */}
-          <Saisie
+          <SaisieMontant
+            etat={etat}
             name="montant"
-            inputMode="numeric"
             defaultValue={membre.duSaisie}
             required
           />

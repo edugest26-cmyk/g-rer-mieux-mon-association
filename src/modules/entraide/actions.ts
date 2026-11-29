@@ -8,7 +8,7 @@ import { exigerPermission } from '@core/auth/dal'
 import { db } from '@core/db'
 import { EVENEMENTS_ENTRAIDE, EVENEMENT_ENTRAIDE_LIBELLES, LIENS_PARENTE } from '@core/enums'
 import { formatMontant, lireJour, lireMontant, nomMembre } from '@core/format'
-import { erreursDeChamp, type EtatFormulaire } from '@core/formulaire'
+import { erreursDeChamp, montantRefuse, type EtatFormulaire } from '@core/formulaire'
 import { soldeDeCaisse } from '@modules/caisse/soldes'
 import { STATUTS_ACTIFS } from '@modules/membres/situation'
 
@@ -233,9 +233,7 @@ export async function deciderEvenement(
     lu.data.montant === ''
       ? evenement.montantAide
       : lireMontant(lu.data.montant, association.devise)
-  if (montant === null || montant < 0n) {
-    return { erreur: 'Montant invalide.', champs: { montant: 'Saisissez un montant.' } }
-  }
+  if (montant === null || montant < 0n) return montantRefuse('montant', association.devise)
 
   await db.evenementEntraide.update({
     where: { id: evenement.id },
@@ -321,9 +319,7 @@ export async function verserAide(
     lu.data.montant === ''
       ? evenement.montantAide
       : lireMontant(lu.data.montant, association.devise)
-  if (montant === null || montant <= 0n) {
-    return { erreur: 'Montant invalide.', champs: { montant: 'Saisissez un montant.' } }
-  }
+  if (montant === null || montant <= 0n) return montantRefuse('montant', association.devise)
 
   const caisse = await db.caisse.findFirst({
     where: { id: lu.data.caisseId, associationId: association.id, archiveeLe: null },
@@ -419,7 +415,8 @@ export async function appelerContributions(
     saisie === ''
       ? (evenement.bareme?.contributionParMembre ?? 0n)
       : lireMontant(saisie, association.devise)
-  if (montant === null || montant <= 0n) {
+  if (montant === null) return montantRefuse('montant', association.devise)
+  if (montant <= 0n) {
     return {
       erreur: 'Indiquez la part demandée à chaque membre.',
       champs: { montant: 'Montant requis.' },
@@ -513,9 +510,7 @@ export async function encaisserContribution(
   if (restant <= 0n) return { erreur: 'Cette part est déjà réglée.' }
 
   const montant = saisie === '' ? restant : lireMontant(saisie, association.devise)
-  if (montant === null || montant <= 0n) {
-    return { erreur: 'Montant invalide.', champs: { montant: 'Saisissez un montant.' } }
-  }
+  if (montant === null || montant <= 0n) return montantRefuse('montant', association.devise)
   if (montant > restant) {
     return {
       erreur: `La part restante n’est que de ${formatMontant(restant, association.devise)}.`,
@@ -611,8 +606,11 @@ export async function creerBaremeEntraide(
 
   const montantAide = lireMontant(lu.data.montantAide || '0', association.devise)
   const contribution = lireMontant(lu.data.contributionParMembre || '0', association.devise)
-  if (montantAide === null || montantAide < 0n || contribution === null || contribution < 0n) {
-    return { erreur: 'Montant invalide.', champs: { montantAide: 'Montant invalide.' } }
+  if (montantAide === null || montantAide < 0n) {
+    return montantRefuse('montantAide', association.devise)
+  }
+  if (contribution === null || contribution < 0n) {
+    return montantRefuse('contributionParMembre', association.devise)
   }
 
   try {

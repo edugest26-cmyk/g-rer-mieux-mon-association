@@ -13,6 +13,7 @@ import {
 import type { EtatFormulaire } from '@core/formulaire'
 import { BoutonEnvoi } from '@core/ui/bouton-envoi'
 import { Alerte, Champ, Saisie, Selection, ZoneTexte } from '@core/ui/composants'
+import { SaisieMontant } from '@core/ui/saisie-montant'
 import {
   ajouterParticipant,
   creerTontine,
@@ -37,7 +38,7 @@ export function FormulaireTontine({ asso, aujourdhui }: { asso: string; aujourdh
         </Champ>
 
         <Champ label="Mise par tour" erreur={etat?.champs?.mise}>
-          <Saisie name="mise" inputMode="numeric" required />
+          <SaisieMontant etat={etat} name="mise" required />
         </Champ>
 
         <Champ label="Rythme">
@@ -64,8 +65,12 @@ export function FormulaireTontine({ asso, aujourdhui }: { asso: string; aujourdh
           <Saisie type="date" name="debutLe" defaultValue={aujourdhui} required />
         </Champ>
 
-        <Champ label="Pénalité de retard" aide="Par tour de retard sur une mise. Zéro si aucune.">
-          <Saisie name="penaliteRetard" inputMode="numeric" defaultValue="0" />
+        <Champ
+          label="Pénalité de retard"
+          aide="Par tour de retard sur une mise. Zéro si aucune."
+          erreur={etat?.champs?.penaliteRetard}
+        >
+          <SaisieMontant etat={etat} name="penaliteRetard" defaultValue="0" />
         </Champ>
 
         <div className="sm:col-span-2">
@@ -197,9 +202,9 @@ export function EnregistrerMise({
         </div>
       ) : null}
 
-      <Saisie
+      <SaisieMontant
+        etat={etat}
         name="montant"
-        inputMode="numeric"
         defaultValue={restant}
         aria-label="Montant de la mise"
         className="w-28 text-sm"

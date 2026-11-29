@@ -1,5 +1,7 @@
 import type { z } from 'zod'
 
+import type { Devise } from './format'
+
 /**
  * État renvoyé par les Server Actions de formulaire, lu par `useActionState`.
  *
@@ -26,4 +28,18 @@ export function erreursDeChamp(erreur: z.ZodError): EtatFormulaire {
     if (typeof cle === 'string' && !champs[cle]) champs[cle] = souci.message
   }
   return { erreur: 'Vérifiez la saisie.', champs }
+}
+
+/**
+ * Refus d'un montant illisible, ou qui ne convient pas.
+ *
+ * L'exemple va en tête du formulaire : certaines saisies tiennent en une
+ * seule case, sans place pour une explication dessous.
+ */
+export function montantRefuse(champ: string, devise: Devise): EtatFormulaire {
+  const exemple = devise.decimales === 0 ? '50000 ou 50 000, sans centimes' : '1500 ou 1500,50'
+  return {
+    erreur: `Montant invalide. Écrivez par exemple ${exemple}.`,
+    champs: { [champ]: 'Montant invalide.' },
+  }
 }

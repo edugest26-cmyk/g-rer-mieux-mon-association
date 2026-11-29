@@ -16,6 +16,7 @@ import {
 import type { EtatFormulaire } from '@core/formulaire'
 import { BoutonEnvoi } from '@core/ui/bouton-envoi'
 import { Alerte, Champ, Saisie, Selection, ZoneTexte } from '@core/ui/composants'
+import { SaisieMontant } from '@core/ui/saisie-montant'
 import {
   appelerContributions,
   creerBaremeEntraide,
@@ -136,7 +137,7 @@ export function DecisionEvenement({
           erreur={etat?.champs?.montant}
           aide="Le barème est une référence votée, pas un automatisme."
         >
-          <Saisie name="montant" inputMode="numeric" defaultValue={montantPropose} />
+          <SaisieMontant etat={etat} name="montant" defaultValue={montantPropose} />
         </Champ>
 
         <Champ label="Motif" aide="Obligatoire en cas de refus." erreur={etat?.champs?.motif}>
@@ -182,7 +183,7 @@ export function FormulaireVersement({
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Champ label="Montant versé" erreur={etat?.champs?.montant}>
-          <Saisie name="montant" inputMode="numeric" defaultValue={montant} />
+          <SaisieMontant etat={etat} name="montant" defaultValue={montant} />
         </Champ>
 
         <Champ label="Caisse" erreur={etat?.champs?.caisseId}>
@@ -232,7 +233,7 @@ export function FormulaireContributions({
             erreur={etat?.champs?.montant}
             aide="Le bénéficiaire en est exclu ; relancer l’appel ne double la part de personne."
           >
-            <Saisie name="montant" inputMode="numeric" defaultValue={montantPropose} />
+            <SaisieMontant etat={etat} name="montant" defaultValue={montantPropose} />
           </Champ>
         </div>
         <BoutonEnvoi variante="secondaire" enCours="Appel…">
@@ -271,7 +272,7 @@ export function EncaisserContribution({
 
         <div className="grid gap-2 sm:grid-cols-3">
           <Champ label="Montant" erreur={etat?.champs?.montant}>
-            <Saisie name="montant" inputMode="numeric" defaultValue={restant} />
+            <SaisieMontant etat={etat} name="montant" defaultValue={restant} />
           </Champ>
 
           <Champ label="Moyen">
@@ -336,14 +337,15 @@ export function FormulaireBaremeEntraide({ asso }: { asso: string }) {
         </Champ>
 
         <Champ label="Aide versée au membre" erreur={etat?.champs?.montantAide}>
-          <Saisie name="montantAide" inputMode="numeric" defaultValue="0" />
+          <SaisieMontant etat={etat} name="montantAide" defaultValue="0" />
         </Champ>
 
         <Champ
           label="Contribution par membre"
+          erreur={etat?.champs?.contributionParMembre}
           aide="Zéro si l’association puise seulement dans sa caisse."
         >
-          <Saisie name="contributionParMembre" inputMode="numeric" defaultValue="0" />
+          <SaisieMontant etat={etat} name="contributionParMembre" defaultValue="0" />
         </Champ>
 
         <Champ

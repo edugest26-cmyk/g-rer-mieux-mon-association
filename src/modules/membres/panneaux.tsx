@@ -6,6 +6,7 @@ import { STATUT_MEMBRE_LIBELLES, type StatutMembre } from '@core/enums'
 import type { EtatFormulaire } from '@core/formulaire'
 import { BoutonEnvoi } from '@core/ui/bouton-envoi'
 import { Alerte, Champ, Saisie, Selection } from '@core/ui/composants'
+import { SaisieMontant } from '@core/ui/saisie-montant'
 import { ChampsReglement } from '@modules/caisse/champs-reglement'
 import { changerSituation, encaisserMembre, leverAmende, supprimerMembre } from '@modules/membres/actions'
 
@@ -40,7 +41,7 @@ export function PanneauEncaissement({
 
       <div className="grid gap-3 sm:grid-cols-2">
         <Champ label="Montant reçu" aide={`Dû : ${duLibelle}`} erreur={etat?.champs?.montant}>
-          <Saisie name="montant" inputMode="numeric" defaultValue={duSaisie} required />
+          <SaisieMontant etat={etat} name="montant" defaultValue={duSaisie} required />
         </Champ>
 
         <ChampsReglement caisses={caisses} erreurCaisse={etat?.champs?.caisseId} />

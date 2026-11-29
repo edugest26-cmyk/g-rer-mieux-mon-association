@@ -15,6 +15,7 @@ import {
 import type { EtatFormulaire } from '@core/formulaire'
 import { BoutonEnvoi } from '@core/ui/bouton-envoi'
 import { Alerte, Champ, Saisie, Selection, cn } from '@core/ui/composants'
+import { SaisieMontant } from '@core/ui/saisie-montant'
 import {
   annulerMouvement,
   creerCaisse,
@@ -81,7 +82,7 @@ export function FormulaireOperation({
 
       <div className="grid gap-3 sm:grid-cols-2">
         <Champ label="Montant" erreur={etat?.champs?.montant}>
-          <Saisie name="montant" inputMode="numeric" required />
+          <SaisieMontant etat={etat} name="montant" required />
         </Champ>
 
         <Champ label="Caisse" erreur={etat?.champs?.caisseId}>
@@ -175,7 +176,7 @@ export function FormulaireTransfert({
         </Champ>
 
         <Champ label="Montant" erreur={etat?.champs?.montant}>
-          <Saisie name="montant" inputMode="numeric" required />
+          <SaisieMontant etat={etat} name="montant" required />
         </Champ>
 
         <Champ
@@ -183,7 +184,7 @@ export function FormulaireTransfert({
           erreur={etat?.champs?.frais}
           aide="Retrait ou dépôt mobile money. Sortie distincte, pour que l’arrivée corresponde au départ."
         >
-          <Saisie name="frais" inputMode="numeric" placeholder="0" />
+          <SaisieMontant etat={etat} name="frais" placeholder="0" />
         </Champ>
 
         <Champ label="Date" erreur={etat?.champs?.date}>
@@ -243,7 +244,7 @@ export function FormulaireNouvelleCaisse({
           erreur={etat?.champs?.soldeInitial}
           aide="Ce qu’elle contient aujourd’hui, avant toute saisie."
         >
-          <Saisie name="soldeInitial" inputMode="numeric" defaultValue="0" />
+          <SaisieMontant etat={etat} name="soldeInitial" defaultValue="0" />
         </Champ>
 
         <Champ

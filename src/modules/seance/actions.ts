@@ -8,7 +8,7 @@ import { exigerPermission } from '@core/auth/dal'
 import { db } from '@core/db'
 import { MOYENS, STATUTS_PRESENCE } from '@core/enums'
 import { formatMontant, lireMontant } from '@core/format'
-import { erreursDeChamp, type EtatFormulaire } from '@core/formulaire'
+import { erreursDeChamp, montantRefuse, type EtatFormulaire } from '@core/formulaire'
 import { imputer } from '@modules/cotisations/imputation'
 
 /**
@@ -286,9 +286,7 @@ export async function encaisser(
   if (!lu.success) return erreursDeChamp(lu.error)
 
   const montant = lireMontant(lu.data.montant, association.devise)
-  if (montant === null || montant <= 0n) {
-    return { erreur: 'Montant invalide.', champs: { montant: 'Saisissez un montant.' } }
-  }
+  if (montant === null || montant <= 0n) return montantRefuse('montant', association.devise)
 
   const [membre, caisse] = await Promise.all([
     db.membre.findFirst({
