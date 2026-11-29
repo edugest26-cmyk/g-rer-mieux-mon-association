@@ -1,6 +1,11 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "germa",
+
+  // Compte Cloudflare de GERMA (Edugest26@gmail.com's Account). Pas un secret :
+  // il figure dans chaque URL du tableau de bord. L'écrire ici évite qu'un
+  // déploiement parte sur un autre compte accessible depuis ce poste.
+  "account_id": "f9511b3ca88e5ecfa039a897552d889e",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-08-31",
 
@@ -18,25 +23,16 @@
     "enabled": true
   },
 
-  // Coût du hachage des mots de passe. Absent, il vaut 600 000 itérations
-  // (recommandation OWASP), soit ~500 ms de processeur — au-delà des 10 ms
-  // qu'accorde le plan gratuit, sur lequel aucune connexion n'aboutirait.
+  // Coût du hachage des mots de passe : aucun réglage, donc 600 000 itérations
+  // (recommandation OWASP), soit ~500 ms de processeur par connexion. C'est
+  // l'une des deux raisons du plan Workers Paid (30 s de processeur par
+  // requête) : le plan gratuit n'en accorde que 10 ms, et refuse de toute
+  // façon un Worker de plus de 3 Mo compressés — celui-ci en pèse ~4.
   //
-  // Ce n'est pas un secret mais un réglage : il a sa place ici, en clair,
-  // pour que le compromis retenu soit lisible dans le dépôt.
-  //
-  // ATTENTION à l'ordre : une empreinte porte le nombre d'itérations avec
-  // lequel elle a été créée. Un compte créé à 600 000 restera vérifié à
-  // 600 000 — donc inconnectable sur le plan gratuit. Posez la variable
-  // AVANT de créer le premier compte.
-  //
-  // Plan gratuit retenu : 10 000, le plancher qu'accepte le code
-  // (src/core/auth/empreinte.ts refuse moins, et ferait alors échouer chaque
-  // connexion). ~10 ms de processeur mesurées sur poste de développement :
-  // à confirmer dans les journaux du Worker après le premier déploiement.
-  "vars": {
-    "PBKDF2_ITERATIONS": "10000"
-  },
+  // Pour revenir un jour au plan gratuit, poser AVANT tout nouveau compte :
+  //   "vars": { "PBKDF2_ITERATIONS": "10000" }   (plancher accepté par le code)
+  // Une empreinte garde le nombre d'itérations de sa création : un compte créé
+  // à 600 000 reste vérifié à 600 000, donc inconnectable en 10 ms.
 
   // Un Worker ne garde pas de pool entre deux requêtes : sans intermédiaire,
   // chaque invocation ouvrirait sa propre connexion PostgreSQL et la base
@@ -47,7 +43,7 @@
   // À créer une fois, avec la chaîne Supabase en connexion DIRECTE (port 5432,
   // pas le pooler) — Hyperdrive fait lui-même le pooling :
   //
-  //   npx wrangler hyperdrive create germa-db --connection-string="postgres://…:5432/postgres"
+  //   npm run wrangler -- hyperdrive create germa-db --caching-disabled \n  //     --connection-string="postgres://postgres:…@db.<ref>.supabase.co:5432/postgres"
   //
   // puis coller l'identifiant renvoyé ci-dessous.
   //
@@ -59,7 +55,7 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "REMPLACER_PAR_ID_HYPERDRIVE"
+      "id": "5d784d96d2164511b78be0f94054b82d"
     }
   ]
 

@@ -132,56 +132,61 @@ qui adapte la construction Next.js au runtime Workers.
 > middleware Node — notre `src/proxy.ts` — est **expérimentale** chez OpenNext. C'est le
 > point à surveiller en premier si un comportement d'authentification devient étrange.
 
-### 0. Le plan Workers — à trancher avant tout le reste
+### 0. Le plan : Workers Paid (5 $/mois)
 
-**Le plan gratuit accorde 10 ms de processeur par requête**, sans possibilité de le relever.
-Deux traitements de l'application dépassent ce budget de très loin — mesurés sur un poste de
-développement, l'ordre de grandeur étant le même sur Workers :
+GERMA dépasse chacune des deux limites du plan gratuit :
 
-| Traitement | Coût processeur | Budget gratuit |
-| ---------- | --------------- | -------------- |
-| Hachage PBKDF2, 600 000 itérations | ~525 ms | 10 ms |
-| ~~Planche de 32 cartes~~ | ~~172 ms~~ → **0** | déplacé dans le navigateur |
+| Limite | Plan gratuit | GERMA | Workers Paid |
+| ------ | ------------ | ----- | ------------ |
+| Taille du Worker (compressé) | 3 Mo | ~4,2 Mo | 10 Mo |
+| Processeur par requête | 10 ms | ~525 ms à la connexion (PBKDF2, 600 000 itérations) | 30 s |
 
-Le reste de l'application, lui, y tiendrait : les pages qui lisent la base attendent le
-réseau, et l'attente ne compte pas dans le temps processeur.
+Le reste de l'application tiendrait en 10 ms : les pages qui lisent la base attendent le
+réseau, et l'attente ne compte pas dans le temps processeur. Les codes QR, eux, sont dessinés
+par le navigateur (`src/modules/membres/code-qr.tsx`).
 
-Les codes QR ne sont plus un obstacle : ils sont désormais dessinés par le navigateur
-(`src/modules/membres/code-qr.tsx`), ce qui allège aussi fortement la page. **Reste le
-hachage**, seul traitement qui déborde encore, et qui n'admet que deux issues :
+Revenir un jour au plan gratuit demanderait de passer sous 3 Mo — minification et compilateur
+Prisma « small », à quelques dizaines de Ko de la limite — et d'abaisser le hachage par
+`PBKDF2_ITERATIONS` (10 000 au minimum) **avant** tout nouveau compte : une empreinte est
+vérifiée avec le nombre d'itérations de sa création. Voir `wrangler.jsonc`.
 
-- **Workers Paid** (5 $/mois) : 30 s par défaut, rien à changer dans le code.
-- **Rester gratuit** en abaissant les itérations à 10 000 — le plancher qu'accepte le code —,
-  par la variable `PBKDF2_ITERATIONS`. Le hachage devient alors 60 fois moins coûteux à attaquer — un
-  choix qui se défend selon ce qu'on protège, mais qui se décide en connaissance de cause.
-  Le nombre d'itérations étant inscrit dans chaque empreinte, passer au plan payant plus tard
-  remet automatiquement chaque compte au niveau fort à sa connexion suivante.
+Hyperdrive est inclus, à 100 000 requêtes de base par jour.
 
-> **L'ordre compte.** Une empreinte est vérifiée avec le nombre d'itérations qui y est
-> inscrit, pas avec celui du réglage courant. Un compte créé à 600 000 restera donc vérifié
-> à 600 000 — et resterait inconnectable sur le plan gratuit même après avoir abaissé la
-> variable. Sur ce plan, posez `PBKDF2_ITERATIONS` **avant** de créer le premier compte.
+### 1. Poste de déploiement
 
-Hyperdrive, en revanche, ne pose pas de problème : il est inclus dans le plan gratuit, à
-100 000 requêtes de base par jour — très au-delà des besoins d'une association.
+Toutes les commandes wrangler passent par `npm run wrangler -- …`. Ce lanceur
+(`scripts/wrangler.mjs`) écarte la variable `CLOUDFLARE_API_TOKEN` si elle existe — la clé
+d'un autre projet, sur un autre compte Cloudflare, qui passerait sinon avant la connexion
+GERMA. Le compte visé est fixé par `account_id` dans `wrangler.jsonc`.
 
-### 1. Base Supabase
+```bash
+npm run wrangler -- login
+```
+
+### 2. Base Supabase
 
 Créez un projet **en région européenne** (les fiches adhérents sont des données personnelles
-au sens du RGPD). Dans *Project Settings › Database*, relevez deux chaînes distinctes :
+au sens du RGPD). Relevez deux chaînes (bouton *Connect* du projet) et placez-les dans
+**`.env.supabase`** — surtout pas dans `.env.production` : Next.js et l'adaptateur Cloudflare
+chargent ce fichier et **en embarquent les valeurs dans le Worker**. `.env.production` ne sert
+qu'aux réglages publics de la construction (`NEXT_PUBLIC_APP_URL`), jamais à un secret.
 
 | Variable       | Chaîne Supabase | Pourquoi |
 | -------------- | --------------- | -------- |
 | `DATABASE_URL` | **Transaction pooler** (port 6543) | Chemin de repli de l'application si Hyperdrive n'est pas lié. |
-| `DIRECT_URL`   | **Direct connection** (port 5432)  | Migrate pose des verrous de session et crée une base fantôme, qu'un pooler en mode transaction ne relaie pas. Sert depuis votre poste, et à créer Hyperdrive. |
+| `DIRECT_URL`   | **Session pooler** (port 5432)     | Migrate pose des verrous de session, qu'un pooler en mode transaction ne relaie pas. La *Direct connection* conviendrait aussi, mais Supabase ne la sert qu'en IPv6, que peu de réseaux atteignent. |
 
-### 2. Migrations
+Les deux chaînes partagent serveur, utilisateur et mot de passe : seul le port change.
 
-Elles ne partent **pas** du Worker. Depuis votre poste, `DIRECT_URL` pointant sur Supabase :
+### 3. Migrations
+
+Elles ne partent **pas** du Worker. Depuis votre poste :
 
 ```bash
-npm run db:deploy
+npm run db:deploy:supabase
 ```
+
+La commande lit `.env.supabase` ; le `.env` local reste pointé sur la base de développement.
 
 Sur une base neuve, trois migrations s'appliquent : `init_guinee`, `contact_urgence` et
 `securite_supabase`. Cette dernière ferme l'API REST que Supabase ouvre d'office sur chaque
@@ -191,33 +196,36 @@ table — voir son en-tête. **Toute nouvelle table** devra y ajouter son
 Ne jouez jamais `db:seed` sur la base de production : il efface et recrée l'association de
 démonstration.
 
-### 3. Hyperdrive
+### 4. Hyperdrive
 
 Un Worker ne garde pas de pool entre deux requêtes : sans intermédiaire, chaque invocation
 ouvrirait sa propre connexion PostgreSQL et Supabase atteindrait sa limite en quelques
 secondes de trafic. Hyperdrive tient ce pool côté Cloudflare, et c'est le seul chemin vers
 PostgreSQL que Cloudflare documente depuis un Worker.
 
-Créez-le **avec la chaîne directe** (port 5432, pas le pooler — Hyperdrive fait lui-même le
-pooling, les empiler dessert) :
+Créez-le avec la **connexion directe** (`db.<ref>.supabase.co`, port 5432, utilisateur
+`postgres`) : Cloudflare l'atteint, et Hyperdrive fait lui-même le pooling. **Cache
+désactivé** : par défaut, Hyperdrive resservirait pendant 60 s le résultat d'une lecture —
+un paiement qui n'apparaît pas, une session encore valide après la déconnexion.
 
 ```bash
-npx wrangler hyperdrive create germa-db --connection-string="postgres://…:5432/postgres"
+npm run wrangler -- hyperdrive create germa-db --connection-string="postgres://postgres:…@db.<ref>.supabase.co:5432/postgres" --caching-disabled
 ```
 
-Reportez l'identifiant renvoyé dans `wrangler.jsonc`, à la place de
-`REMPLACER_PAR_ID_HYPERDRIVE`.
+Reportez l'identifiant renvoyé dans `wrangler.jsonc` (`hyperdrive[0].id`).
 
-### 4. Secrets du Worker
+### 5. Secrets du Worker
+
+Facultatif, un repli si Hyperdrive venait à manquer :
 
 ```bash
-npx wrangler secret put DATABASE_URL
+npm run wrangler -- secret put DATABASE_URL
 ```
 
 Puis, **si vous voulez que la réinitialisation de mot de passe fonctionne** :
 
 ```bash
-npx wrangler secret put RESEND_API_KEY
+npm run wrangler -- secret put RESEND_API_KEY
 ```
 
 et, dans la section `vars` de `wrangler.jsonc`, `EMAIL_PROVIDER="resend"` avec un
@@ -228,7 +236,11 @@ Worker et personne ne les reçoit**. La récupération par le bureau (Réglages 
 l'application) continue de fonctionner, elle ne dépend d'aucun prestataire — mais le lien
 « mot de passe oublié » ne mènera nulle part.
 
-### 5. Construire et déployer
+### 6. Construire et déployer
+
+La construction écarte du Worker l'outillage Prisma que Turbopack y trace par excès
+(`outputFileTracingExcludes`, dans `next.config.ts`) : sans cela il pèserait 19 Mo
+compressés, au-delà de toute limite.
 
 ```bash
 npm run cf:deploy
@@ -245,7 +257,7 @@ npm run cf:preview
 > sécurité › Espace développeurs*). Sans lui, seul un terminal administrateur — ou une
 > construction sur Linux, en intégration continue — aboutit.
 
-### 6. Premier compte
+### 7. Premier compte
 
 Créez votre compte via `/inscription`, puis votre association via `/associations/nouvelle`.
 Fermez ensuite l'inscription publique si le service n'est pas ouvert à tous.

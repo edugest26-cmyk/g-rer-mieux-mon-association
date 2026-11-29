@@ -18,9 +18,11 @@
     "db:studio": "prisma studio",
     "postinstall": "prisma generate && node scripts/wasm-workerd.mjs",
     "cf:build": "opennextjs-cloudflare build",
-    "cf:preview": "opennextjs-cloudflare build && wrangler dev",
-    "cf:deploy": "opennextjs-cloudflare build && wrangler deploy",
-    "db:generate": "prisma generate && node scripts/wasm-workerd.mjs"
+    "cf:preview": "opennextjs-cloudflare build && node scripts/wrangler.mjs dev",
+    "cf:deploy": "opennextjs-cloudflare build && node scripts/wrangler.mjs deploy",
+    "db:generate": "prisma generate && node scripts/wasm-workerd.mjs",
+    "wrangler": "node scripts/wrangler.mjs",
+    "db:deploy:supabase": "node --env-file=.env.supabase node_modules/prisma/build/index.js migrate deploy"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.0",
